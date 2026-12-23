@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 300" role="img" aria-labelledby="title desc">
+  <title id="title">小窝笔记 · XIAOWO</title>
+  <desc id="desc">暮色里，一只圆尾鸟停在打开的笔记本旁，纸页上的小屋亮着灯。</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2=".4">
+      <stop stop-color="#faf4e9"/><stop offset=".65" stop-color="#f9eada"/><stop offset="1" stop-color="#efc8b1"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.25" fill="#854d37" opacity=".12"/>
+    </pattern>
+    <path id="star" d="M0-13Q1-1 10 0Q1 1 0 13Q-1 1-10 0Q-1-1 0-13"/>
+  </defs>
+  <rect width="1120" height="300" rx="22" fill="url(#sky)"/>
+  <rect width="1120" height="300" rx="22" fill="url(#dots)"/>
+  <circle cx="868" cy="129" r="106" fill="#fff3cb"/>
+  <g fill="#ae583c"><use href="#star" x="676" y="86"/><use href="#star" x="994" y="62"/></g>
+  <path d="M560 195Q645 99 728 166T922 161T1120 113V278Q1120 300 1098 300H560Z" fill="#b5b898"/>
+  <path d="M332 300Q568 126 738 208Q851 251 947 195Q1052 137 1120 182V278Q1120 300 1098 300Z" fill="#627f70"/>
+  <path d="M476 300Q603 228 766 251T1120 212V278Q1120 300 1098 300Z" fill="#37594f"/>
+  <ellipse cx="824" cy="259" rx="211" ry="17" fill="#233c35" opacity=".48"/>
+  <g stroke="#6c402d" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M680 179L626 240Q728 232 814 263Q917 233 1024 242L959 179Z" fill="#b65432" stroke-width="7"/>
+    <path d="M687 163L642 230Q738 224 815 253Q905 224 1007 232L948 163Z" fill="#f6d9ba" stroke-width="3"/>
+    <path d="M694 151Q766 139 815 179Q882 136 946 151L998 220Q890 210 815 246Q753 213 651 220Z" fill="#fffcf3" stroke-width="3"/>
+    <path d="M815 184V244M689 201Q745 201 785 217M860 217Q910 197 963 201" fill="none" stroke="#d3b498" stroke-width="3"/>
+    <path d="M901 211L923 209L963 257L942 251L935 266Z" fill="#bd5739" stroke="none"/>
+    <path d="M763 130L815 83L866 130V184Q841 187 815 198Q790 186 763 184Z" fill="#f1ce96" stroke-width="4"/>
+    <path d="M840 106V77H855V119" fill="#894934" stroke-width="4"/>
+    <path d="M749 134L815 72L879 134L866 141L815 94L761 142Z" fill="#c16444" stroke-width="4"/>
+    <rect x="798" y="132" width="34" height="37" rx="4" fill="#fff4a3" stroke-width="4"/>
+    <path d="M815 133V169M798 150H832" stroke-width="3"/>
+    <path d="M853 63Q843 53 858 46T868 26" stroke="#fffdf4" stroke-width="10" fill="none"/>
+    <path d="M710 175L680 165L696 188Q738 213 741 169Q742 148 727 148Q707 149 710 175Z" fill="#d3834f" stroke-width="3"/>
+    <path d="M704 174Q711 190 725 175" fill="#965437" stroke-width="3"/>
+    <path d="M741 159L751 164L741 167" fill="#ffa640" stroke-width="2"/>
+    <circle cx="733" cy="158" r="2" fill="#39291d"/>
+  </g>
+  <g font-family="Georgia, 'Noto Serif CJK SC', 'Songti SC', 'SimSun', serif">
+    <text x="70" y="79" font-size="19" letter-spacing="7" fill="#995437">XIAOWO</text>
+    <text x="65" y="163" font-size="74" font-weight="bold" letter-spacing="7" fill="#34493e">小窝笔记</text>
+    <text x="70" y="222" font-size="26" letter-spacing="2" fill="#714833">给灵感一个家，给写作一套自己的工具。</text>
+  </g>
+</svg>
