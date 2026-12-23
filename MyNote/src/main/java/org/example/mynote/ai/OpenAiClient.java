@@ -41,6 +41,32 @@ public class OpenAiClient {
 
     private static final String DATA_PREFIX = "data:";
 
+    /** Null only when the provider explicitly rejects tool calling. Never retry an executed action. */
+    public JsonNode toolTurn(AiRuntimeConfig config, ArrayNode history, ArrayNode tools) {
+        ObjectNode root = objectMapper.createObjectNode();
+        root.put("model", config.getModelName());
+        root.put("stream", false);
+        root.put("max_tokens", config.getMaxTokens() == null ? 2048 : config.getMaxTokens());
+        root.set("messages", history);
+        if (!tools.isEmpty()) root.set("tools", tools);
+        var request = buildRequest(config, root.toString(), Duration.ofSeconds(25));
+        try {
+            var response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            int status = response.statusCode();
+            if ((status == 400 || status == 422) && response.body().toLowerCase(java.util.Locale.ROOT).contains("tool"))
+                return null;
+            if (status / 100 != 2) throw new BizException(ResultCode.AI_CALL_FAILED, friendlyError(status,""));
+            JsonNode message = objectMapper.readTree(response.body()).path("choices").path(0).path("message");
+            if (!message.isObject()) throw new BizException("模型未返回助手消息");
+            return message;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new BizException("工具调用已中断");
+        } catch (java.io.IOException ex) {
+            throw new BizException("无法读取模型工具调用结果");
+        }
+    }
+
     private static final String DONE_FLAG = "[DONE]";
 
     private final AppProperties appProperties;

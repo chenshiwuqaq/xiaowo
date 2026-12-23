@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import ExtensionCenter from '@/components/market/ExtensionCenter.vue'
 import { marketApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import type { MarketPlugin, MarketPluginDetail, MarketRankings } from '@/api/types'
@@ -7,6 +9,15 @@ import PluginCard from '@/components/market/PluginCard.vue'
 import PluginDetailDialog from '@/components/market/PluginDetailDialog.vue'
 import PublishDialog from '@/components/market/PublishDialog.vue'
 import MyPluginsDialog from '@/components/market/MyPluginsDialog.vue'
+
+const route = useRoute()
+const panels = [
+  { id: 'classic', label: '写作模板与脚本' },
+  { id: 'extensions', label: 'JavaScript 与 MCP' },
+  { id: 'developer', label: '开发者中心' },
+  { id: 'logs', label: '调用记录' },
+] as const
+const panel = computed(() => panels.find(p => p.id === route.query.panel)?.id ?? 'classic')
 
 const CATEGORIES = [
   { value: -1, label: '全部类型' },
@@ -157,7 +168,7 @@ async function usePlugin(plugin: MarketPlugin) {
     const state = await marketApi.use(plugin.id)
     plugin.used = true
     plugin.useCount = state.useCount
-    ElMessage.success(state.newlyUsed ? `已装进「我的插件」（${state.toolId}）` : '你已装过这个插件')
+    ElMessage.success('插件已在「我的插件」中，请到「书写习惯」为笔记类型开启')
     void loadRankings()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '使用失败')
@@ -192,14 +203,21 @@ async function openEdit(pluginId: number) {
     <header class="market__head anim-fade-up">
       <div>
         <h1>插件市场</h1>
-        <p class="muted">逛逛大家做的小工具，点个爱心、装一个回去用。</p>
+        <p class="muted">为写作助手添加工具，或把自己开发的插件分享给大家。</p>
       </div>
-      <div class="market__head-actions">
+      <div v-if="panel === 'classic'" class="market__head-actions">
         <button type="button" class="btn" @click="mineOpen = true">我的发布</button>
         <button type="button" class="btn btn--primary" @click="publishEditing = null; publishOpen = true">发布插件</button>
       </div>
     </header>
 
+    <nav class="toolbar" aria-label="插件市场分区">
+      <RouterLink v-for="p in panels" :key="p.id" class="btn btn--sm" :class="{ 'btn--primary': panel === p.id }"
+        :to="{ path: '/market', query: { panel: p.id } }">{{ p.label }}</RouterLink>
+    </nav>
+
+    <ExtensionCenter v-if="panel !== 'classic'" :panel="panel" />
+    <template v-else>
     <!-- 排行榜 -->
     <section class="card ranks anim-fade-up">
       <template v-if="loadingRankings">
@@ -287,6 +305,7 @@ async function openEdit(pluginId: number) {
     <PluginDetailDialog :plugin-id="detailId" @close="detailId = null" @changed="onDetailChanged" />
     <PublishDialog :open="publishOpen" :editing="publishEditing" @close="publishOpen = false" @saved="onSaved" />
     <MyPluginsDialog :open="mineOpen" @close="mineOpen = false" @changed="onSaved" @view="detailId = $event" @edit="openEdit" />
+    </template>
   </div>
 </template>
 

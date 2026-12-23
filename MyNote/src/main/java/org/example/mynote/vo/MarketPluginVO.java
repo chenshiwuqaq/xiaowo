@@ -28,6 +28,7 @@ public class MarketPluginVO implements Serializable {
     private String authorAvatar;
 
     private String toolId;
+    private String capabilityLabel;
 
     private String name;
 

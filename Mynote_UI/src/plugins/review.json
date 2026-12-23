@@ -1,0 +1,7 @@
+{
+  "toolId": "xw-review",
+  "name": "文献综述助手",
+  "description": "用文献推荐结果生成带来源的综述提纲",
+  "systemPrompt": "#!xw/1\nreferences\nai 仅依据输入中的文献生成综述提纲，列出来源标题，不虚构引用。",
+  "insertable": true
+}

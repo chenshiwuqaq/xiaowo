@@ -1,0 +1,7 @@
+{
+  "toolId": "xw-share",
+  "name": "飞书同步",
+  "description": "确认后发送已保存的标题与正文到自己的飞书群",
+  "systemPrompt": "#!xw/1\nnote\nfeishu",
+  "insertable": false
+}

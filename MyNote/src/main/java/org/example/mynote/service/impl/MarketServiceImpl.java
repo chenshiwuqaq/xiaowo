@@ -212,6 +212,10 @@ public class MarketServiceImpl implements MarketService {
         MarketPluginDO p = requirePublished(id);
         // 装进我的插件：已有同标识插件则不覆盖，只视为「已安装」
         AiToolDO existing = aiToolDAO.findFirstByUserIdAndToolId(userId, p.getToolId());
+        if (existing != null && (!java.util.Objects.equals(existing.getSystemPrompt(), p.getSystemPrompt())
+                || !java.util.Objects.equals(existing.getUserTemplate(), p.getUserTemplate()))) {
+            throw new BizException(ResultCode.BIZ_LIMIT, "已有同标识但内容不同的插件，请先备份并移除旧版");
+        }
         if (existing == null) {
             AiToolSaveDTO dto = new AiToolSaveDTO();
             dto.setToolId(p.getToolId());
@@ -329,7 +333,10 @@ public class MarketServiceImpl implements MarketService {
         }
         String tid = toolId == null ? "" : toolId.trim();
         String nm = name == null ? "" : name.trim();
+        org.example.mynote.plugin.Workflow.parse(systemPrompt);
         validateManifest(tid, nm, systemPrompt);
+        if (!"text".equals(resolveRenderType(renderType)) || Set.of("knowledge", "references").contains(tid))
+            throw new BizException("请使用 text 类型和非保留标识");
 
         MarketPluginDO entity;
         if (isNew) {
@@ -451,6 +458,21 @@ public class MarketServiceImpl implements MarketService {
         vo.setAuthorId(p.getAuthorId());
         vo.setAuthorName(p.getAuthorName());
         vo.setAuthorAvatar(p.getAuthorAvatar());
+        var flow = org.example.mynote.plugin.Workflow.parse(p.getSystemPrompt());
+        if (flow == null) {
+            vo.setCapabilityLabel("提示词 · 调用模型");
+        } else {
+            String source = switch (flow.source()) {
+                case "references" -> "文献检索（可能联网）";
+                case "knowledge" -> "知识卡片";
+                case "selection" -> "选区";
+                case "tasks" -> "待办";
+                case "outline" -> "大纲";
+                default -> "正文";
+            };
+            vo.setCapabilityLabel("XW/1 · " + source + (flow.outbound() ? " · 确认发送到飞书"
+                    : flow.model() ? " · 调用模型" : " · 助手可调用"));
+        }
         vo.setToolId(p.getToolId());
         vo.setName(p.getName());
         vo.setDescription(p.getDescription());

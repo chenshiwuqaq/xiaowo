@@ -8,10 +8,12 @@
  * 3. 场景化（无需 Key 也能用）：科研 → 参考文献推荐；生活 / 小说 → 背景知识浮现；
  *    另有续写、拟题、摘要、一致性检查等快捷动作，结果可直接插入正文。
  */
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import ExtensionArguments from './ExtensionArguments.vue'
 import { aiApi, aiToolApi } from '@/api'
 import { getCode, streamChat } from '@/api/http'
 import type {
+  AgentAnswer,
   AiMessage,
   AiSession,
   AiTool,
@@ -23,11 +25,13 @@ import type {
   RewritePreview,
   Suggestions,
 } from '@/api/types'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { renderMarkdown } from '@/utils/markdown'
 
 const props = defineProps<{
   noteId: number | null
+  pendingSave: boolean
+  testingExtension?: number
   enabledTools: string[]
   selection: string
   configured: boolean
@@ -71,10 +75,23 @@ const busyAction = ref<string | null>(null)
 
 // ---------- 侧边栏导航 ----------
 type TabKey = 'tools' | 'plugins' | 'chat'
-const activeTab = ref<TabKey>('tools')
-
-// 可见插件：按「书写习惯」里为该笔记类型开启的插件 id 过滤
-const visibleTools = computed(() => tools.value.filter((t) => props.enabledTools.includes(t.id)))
+const activeTab = ref<TabKey>(props.testingExtension ? 'plugins' : 'tools')
+const extension = (tool: AiTool) => tool.id.startsWith('ext:')
+const testing = (tool: AiTool) => tool.id.startsWith('ext:' + props.testingExtension + ':')
+const visibleTools = computed(() => tools.value
+  .filter(t => extension(t) || props.enabledTools.includes(t.id))
+  .sort((a, b) => Number(testing(b)) - Number(testing(a))))
+const toolsError = ref('')
+let generation = 0
+let confirming = false
+function invalidateResults() {
+  generation++
+  resumeTicket.value = ''
+  if (confirming) ElMessageBox.close()
+  answer.value = undefined
+  goal.value = ''
+}
+onBeforeUnmount(invalidateResults)
 
 function modelLabel(): string {
   if (props.model) return props.providerName ? `${props.providerName} · ${props.model}` : props.model
@@ -218,25 +235,106 @@ function insertAction() {
 // ---------- 插件（动态工具） ----------
 async function loadTools() {
   try {
+    toolsError.value = ''
     tools.value = await aiToolApi.list()
-  } catch {
+  } catch (error) {
+    toolsError.value = explain(error)
     tools.value = []
   }
 }
 
-async function runTool(tool: AiTool) {
+const agentTools = computed(() => visibleTools.value.filter(t => t.agentCallable))
+const selectedTools = ref<string[]>([])
+watch(agentTools, available => {
+  selectedTools.value = available.slice(0, 40).map(tool => tool.id)
+}, { immediate: true })
+const goal = ref('')
+const answer = ref<AgentAnswer>()
+const resumeTicket = ref('')
+
+async function resumeAgent() {
+  const noteId = props.noteId
+  if (!noteId || busyTool.value || !resumeTicket.value || props.pendingSave) return
+  const current = generation
+  busyTool.value = 'agent'
+  try {
+    const result = await aiToolApi.resume({ noteId, ticket: resumeTicket.value, tools: [...selectedTools.value] })
+    if (generation === current) answer.value = result
+  } catch (error) {
+    ElMessage.error(explain(error))
+  } finally {
+    if (generation === current) resumeTicket.value = ''
+    busyTool.value = null
+  }
+}
+const pendingTool = computed(() => agentTools.value.find(tool =>
+  tool.id === answer.value?.pending?.toolId && tool.outbound && selectedTools.value.includes(tool.id)))
+watch(() => props.noteId, invalidateResults)
+
+function previewSuggestion() {
+  const pending = answer.value?.pending
+  if (pending && pendingTool.value) void runTool(pendingTool.value, pending.args, true)
+}
+
+async function runAgent() {
+  const noteId = props.noteId
+  if (!noteId || busyTool.value || !goal.value.trim()) return
+  if (props.pendingSave) return ElMessage.warning('请先保存笔记')
+  const ticket = generation
+  busyTool.value = 'agent'
+  answer.value = undefined
+  resumeTicket.value = ''
+  try {
+    const result = await aiToolApi.agent({ noteId, goal: goal.value, selection: props.selection || undefined,
+      tools: [...selectedTools.value] })
+    if (ticket === generation && props.noteId === noteId) answer.value = result
+  } catch (error) {
+    ElMessage.error(explain(error))
+  } finally {
+    busyTool.value = null
+  }
+}
+
+async function runTool(tool: AiTool, args?: Record<string, unknown>, suggested = false) {
   if (props.noteId == null) {
     ElMessage.warning('先打开一篇笔记')
     return
   }
+  if (busyTool.value) return
+  if (props.pendingSave) return ElMessage.warning('请先保存笔记')
+  const noteId = props.noteId
+  const selection = props.selection || undefined
+  const ticket = generation
   busyTool.value = tool.id
   try {
-    const result = await aiToolApi.run({
-      id: tool.id,
-      noteId: props.noteId,
-      selection: props.selection || undefined,
-    })
+    const continuation = suggested ? answer.value?.pending?.ticket : undefined
+    const payload = { id: tool.id, noteId, selection, params: args ? { args, ticket: continuation } : undefined }
+    clearToolResult(tool.id)
+    let result = await aiToolApi.run(payload)
+    if (ticket !== generation || props.noteId !== noteId) return
+    if (result.renderType === 'preview') {
+      const preview = result.data as { destination: string; text: string; confirmation: string }
+      confirming = true
+      const title = extension(tool) ? '确认联网 · ' : '发送到飞书群 · '
+      const confirmed = await ElMessageBox.confirm(preview.text, title + preview.destination, {
+        confirmButtonText: '确认发送', cancelButtonText: '取消', customClass: 'plugin-preview',
+        closeOnClickModal: false, distinguishCancelAndClose: true,
+      }).then(() => true, () => false)
+      confirming = false
+      if (!confirmed || ticket !== generation || props.noteId !== noteId || props.pendingSave) return
+      if (suggested && answer.value) delete answer.value.pending
+      result = await aiToolApi.run({ ...payload, params: { ...payload.params, confirmation: preview.confirmation } })
+      if (ticket !== generation || props.noteId !== noteId) return
+    }
     toolResults.value = { ...toolResults.value, [tool.id]: result }
+    if (suggested && answer.value) {
+      answer.value.steps.push(tool.id)
+      resumeTicket.value = continuation ?? ''
+      answer.value.text = '已完成调用。可将结果交给模型继续原任务，或直接使用下方工具结果。'
+      delete answer.value.pending
+      await nextTick()
+      document.getElementById('ai-tool-' + tool.id)?.scrollIntoView({ block: 'nearest' })
+    }
   } catch (error) {
     ElMessage.error(explain(error))
   } finally {
@@ -475,20 +573,61 @@ defineExpose({ setQuestion })
 
         <!-- 插件（动态工具） -->
         <div v-else-if="activeTab === 'plugins'" class="ai__tab">
+          <div v-if="toolsError" class="ai__reason" role="alert">
+            {{ toolsError }} <button type="button" class="btn btn--sm" @click="loadTools">重新加载</button>
+          </div>
+          <p v-if="testingExtension && visibleTools.some(testing)" class="ai__reason">测试扩展时请选择合适的笔记，核对所需权限和联网内容后再执行。</p>
+          <section v-if="agentTools.length && configured" class="ai__section">
+            <strong>委托写作助手</strong>
+            <p class="ai__reason muted">模型将读取选区或正文并选择工具。结果会交给模型，文献检索可能联网。扩展发起的联网操作需另行确认。</p>
+            <details class="agent-tools">
+              <summary>允许调用的工具 · {{ selectedTools.length }} / {{ agentTools.length }}</summary>
+              <p v-if="agentTools.length > 40" class="muted">每次最多选择 40 个工具。</p>
+              <label v-for="tool in agentTools" :key="tool.id">
+                <input type="checkbox" v-model="selectedTools" :value="tool.id"
+                  :disabled="!!busyTool || (selectedTools.length >= 40 && !selectedTools.includes(tool.id))" />
+                {{ tool.name }}{{ tool.outbound ? ' · 需确认' : '' }}
+              </label>
+            </details>
+            <textarea v-model="goal" class="field" style="width:100%" rows="3" maxlength="2000"
+              placeholder="例如，汇总未完成事项，按优先级整理成周报" />
+            <button class="btn btn--sm btn--primary" :disabled="!!busyTool || !goal.trim() || !selectedTools.length" @click="runAgent">
+              {{ busyTool === 'agent' ? '处理中…' : '开始任务' }}
+            </button>
+            <div v-if="answer" class="ai__result">
+              <p class="muted">实际调用 · {{ answer.steps.join(' → ') || '暂无调用' }}</p>
+              <div v-if="answer.text" class="ai__text" v-html="renderMarkdown(answer.text)"></div>
+              <template v-if="answer.pending">
+                <strong>待确认 · {{ pendingTool?.name ?? answer.pending.toolId }}</strong>
+                <p>{{ answer.pending.description }}</p>
+                <pre class="ext-text">{{ JSON.stringify(answer.pending.args, null, 2) }}</pre>
+                <button class="btn btn--sm btn--primary" :disabled="!!busyTool || !pendingTool" @click="previewSuggestion">预览联网请求</button>
+                <button class="btn btn--sm" :disabled="!!busyTool" @click="delete answer.pending">取消</button>
+              </template>
+              <button v-else-if="resumeTicket" class="btn btn--sm btn--primary"
+                :disabled="!!busyTool || props.pendingSave" @click="resumeAgent">将结果交给模型继续</button>
+              <button v-else-if="answer.text" class="btn btn--sm" @click="emit('insert', answer.text)">插入正文</button>
+            </div>
+          </section>
           <p v-if="!visibleTools.length" class="muted">
-            当前笔记类型没有可用的插件。可以到「个人设置 - AI 插件」里添加你自己的工具。
+            当前尚无可用插件。到「个人设置 → 书写习惯」开启脚本，或在<RouterLink to="/market?panel=extensions">插件市场</RouterLink>安装扩展。
           </p>
-          <div v-for="tool in visibleTools" :key="tool.id" class="ai__section">
+          <div v-for="tool in visibleTools" :id="'ai-tool-' + tool.id" :key="tool.id" class="ai__section">
             <div class="ai__section-head">
               <div class="ai__tool-title">
                 <strong>{{ tool.name }}</strong>
-                <span class="chip chip--dim">{{ tool.origin === 'builtin' ? '内置' : '我的' }}</span>
+                <span class="chip chip--dim">{{ testing(tool) ? '测试' : extension(tool) ? '扩展' : tool.origin === 'builtin' ? '内置' : '我的' }}</span>
               </div>
-              <button type="button" class="btn btn--sm btn--scene" :disabled="busyTool === tool.id" @click="runTool(tool)">
-                {{ busyTool === tool.id ? '运行中…' : '运行' }}
+              <button v-if="!extension(tool)" type="button" class="btn btn--sm btn--scene" :disabled="!!busyTool" @click="runTool(tool)">
+                {{ busyTool === tool.id ? '运行中…' : tool.outbound ? '预览发送' : '运行' }}
               </button>
             </div>
             <p v-if="tool.description" class="ai__reason muted">{{ tool.description }}</p>
+
+            <ExtensionArguments v-if="extension(tool)" :key="tool.id + ':' + noteId"
+              :schema="tool.inputSchema" :busy="!!busyTool"
+              :label="busyTool === tool.id ? '运行中…' : tool.outbound ? '预览联网请求' : '运行'"
+              @run="runTool(tool, $event)" />
 
             <!-- 文本结果 -->
             <div v-if="textResult(tool)" class="ai__result">
@@ -496,7 +635,19 @@ defineExpose({ setQuestion })
                 <strong>{{ tool.name }}结果</strong>
                 <button type="button" class="mini" @click="clearToolResult(tool.id)">✕</button>
               </div>
-              <div class="ai__text" v-html="renderMarkdown(textResult(tool)!.text)"></div>
+              <pre v-if="extension(tool)" class="ext-text">{{ textResult(tool)!.text }}</pre>
+              <div v-else class="ai__text" v-html="renderMarkdown(textResult(tool)!.text)"></div>
+              <div v-if="textResult(tool)?.ui" class="ext-table">
+                <table>
+                  <caption>{{ textResult(tool)!.ui!.title }}</caption>
+                  <thead><tr><th v-for="(label, c) of textResult(tool)!.ui!.columns" :key="c">{{ label }}</th></tr></thead>
+                  <tbody>
+                    <tr v-for="(row, r) of textResult(tool)!.ui!.rows" :key="r">
+                      <td v-for="(cell, c) of row" :key="c">{{ cell }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
               <div v-if="textResult(tool)!.insertable" class="ai__result-foot">
                 <button type="button" class="btn btn--sm btn--primary" @click="insertToolText(tool)">插入正文</button>
               </div>
@@ -600,6 +751,21 @@ defineExpose({ setQuestion })
 </template>
 
 <style scoped>
+.agent-tools { font-size: 12px; overflow-wrap: anywhere; }
+.agent-tools summary { cursor: pointer; color: var(--brand-text); }
+.agent-tools label { display: block; }
+.ext-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; }
+.ext-table { overflow-x: auto; }
+.ext-table table { border-collapse: collapse; width: 100%; text-align: left; font-size: 12px; }
+.ext-table th, .ext-table td { padding: 6px; border-bottom: 1px solid var(--paper-line); }
+.ext-table th { background: var(--paper-muted); }
+:global(.plugin-preview .el-message-box__title) { overflow-wrap: anywhere; }
+:global(.plugin-preview .el-message-box__message) {
+  max-height: 50vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .ai {
   height: 100%;
   min-height: 0;

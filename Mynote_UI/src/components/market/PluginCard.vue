@@ -27,6 +27,7 @@ function initials() {
       <div class="pcard__name">
         <strong class="pcard__title">{{ plugin.name }}</strong>
         <span class="chip chip--brand">{{ plugin.categoryName }}</span>
+        <span class="chip" v-if="plugin.capabilityLabel">{{ plugin.capabilityLabel }}</span>
       </div>
       <span class="chip pcard__id" :title="plugin.toolId">{{ plugin.toolId }}</span>
     </header>
@@ -91,7 +92,7 @@ function initials() {
         :disabled="busy"
         @click.stop="emit('use', plugin)"
       >
-        {{ plugin.used ? '已安装' : '使用' }}
+        {{ plugin.used ? '再次安装' : '使用' }}
       </button>
     </div>
   </article>

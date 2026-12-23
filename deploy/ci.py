@@ -1,0 +1,124 @@
+"""Per-user Windows worker for the local Jenkins job. No Jenkins or GitHub tokens."""
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+import zipfile
+
+HOME = Path(__file__).resolve().parent
+REMOTE = 'https://github.com/chenshiwuqaq/xiaowo.git'
+HOST = '47.121.202.205'
+GIT = r'C:\Program Files\Git\cmd\git.exe'
+SSH = r'C:\Windows\System32\OpenSSH\ssh.exe'
+
+
+def git(*args):
+    return subprocess.check_output([GIT, '-c', 'http.sslBackend=schannel', '-c',
+                                    'credential.helper=', *args], cwd=HOME, timeout=180).decode().strip()
+
+
+def head():
+    value = git('ls-remote', '--exit-code', REMOTE, 'refs/heads/master').split()[0]
+    if not re.fullmatch('[a-f0-9]{40}', value):
+        raise ValueError('Invalid remote commit')
+    return value
+
+
+def send(command, body=None):
+    cmd = [SSH, '-F', 'none', '-T', '-i', 'release', '-o', 'IdentitiesOnly=yes',
+           '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o',
+           'UserKnownHostsFile=known_hosts', '-o', 'ConnectTimeout=15', '-o',
+           'ServerAliveInterval=20', 'xwship@' + HOST, command]
+    result = subprocess.run(cmd, cwd=HOME, stdin=body or subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, timeout=540)
+    msg = result.stdout.decode(errors='replace').strip()
+    print(msg, flush=True)
+    result.check_returncode()
+    return msg
+
+
+def repack(source, dest):
+    with zipfile.ZipFile(source) as z, zipfile.ZipFile(dest, 'w', zipfile.ZIP_DEFLATED) as output:
+        for member in z.infolist():
+            if member.filename == 'app.jar' or member.filename.startswith('web/'):
+                output.writestr(member, z.read(member))
+    return hashlib.sha256(dest.read_bytes()).hexdigest()
+
+
+def check_site(revision):
+    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    def read(path):
+        with client.open('http://' + HOST + path, timeout=15) as r:
+            return r.read(5000)
+    if (read('/revision.txt?v=' + revision).decode().strip() != revision
+            or json.loads(read('/api/auth/check-account?account=xwhealth'))['code'] != 200):
+        raise RuntimeError('External validation failed')
+
+
+def run():
+    os.environ.update(GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never', CI='true',
+                      JAVA_HOME=r'D:\JDK17\jdk17')
+    os.environ['PATH'] = (r'D:\nodejs;D:\apache-maven-3.9.8\bin;D:\JDK17\jdk17\bin;'
+                          + os.environ['PATH'])
+    rev = head()
+    print('GitHub master', rev, flush=True)
+    if rev == '1cbc4fefdb322d0341a1f02c93fe3d942bdd0a07':
+        raise RuntimeError('Waiting for the initial deployment commit')
+    if (HOME / 'success').exists() and (HOME / 'success').read_text() == rev:
+        print('No changes')
+        return
+    status = send('check')
+    if not status.startswith('XIAOWO_READY '):
+        raise RuntimeError('Release target unavailable')
+    if not status.endswith('-' + rev):
+        repo = HOME / 'source.git'
+        if not repo.exists():
+            git('init', '--bare', str(repo))
+        git('-C', str(repo), 'fetch', '--no-tags', '--depth=1', REMOTE, 'refs/heads/master')
+        if git('-C', str(repo), 'rev-parse', 'FETCH_HEAD') != rev:
+            raise RuntimeError('Remote changed, retry on next poll')
+        archive = HOME / 'tree.zip'
+        git('-C', str(repo), 'archive', '--format=zip', '--output=' + str(archive),
+            rev, 'MyNote', 'Mynote_UI', 'deploy')
+        work = HOME / 'work'
+        if work.exists():
+            if work.is_symlink() or work.resolve().parent != HOME:
+                raise RuntimeError('Unexpected workspace')
+            shutil.rmtree(work)
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(work)
+        subprocess.run([sys.executable, '-X', 'utf8', 'deploy/build.py'],
+                       cwd=work, stdout=sys.stdout, stderr=subprocess.STDOUT, timeout=900, check=True)
+        release = HOME / 'publish.zip'
+        digest = repack(work / 'out/xiaowo.zip', release)
+        if head() != rev:
+            raise RuntimeError('Newer commit detected, skipping stale release')
+        with release.open('rb') as body:
+            if 'DEPLOYED ' + rev not in send('publish ' + rev + ' ' + digest, body):
+                raise RuntimeError('Deployment unconfirmed')
+    check_site(rev)
+    (HOME / 'success').write_text(rev)
+    print('VERIFIED', rev, flush=True)
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--check']:
+        if not send('check').startswith('XIAOWO_READY '):
+            sys.exit(1)
+        print(head())
+    else:
+        import traceback
+        with (HOME / 'last.log').open('w', encoding='utf8') as log:
+            sys.stdout = sys.stderr = log
+            print(time.strftime('%Y-%m-%d %H:%M:%S'), flush=True)
+            try:
+                run()
+            except Exception:
+                traceback.print_exc()
+                sys.exit(1)

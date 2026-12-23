@@ -1,5 +1,8 @@
 package org.example.mynote.plugin;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.mynote.plugin.ext.ExtensionRuntime;
+import org.example.mynote.plugin.builtin.FeishuTool;
 import org.example.mynote.ai.NoteContextBuilder;
 import org.example.mynote.ai.OpenAiClient;
 import org.example.mynote.common.BizException;
@@ -50,9 +53,17 @@ public class AiToolRegistry {
 
     private final AppProperties appProperties;
 
-    public AiToolRegistry(List<AiToolPlugin> builtins, AiToolDAO aiToolDAO, NoteDAO noteDAO,
+    private final ObjectMapper json;
+    private final FeishuTool sender;
+
+    private final ExtensionRuntime extensions;
+
+    public AiToolRegistry(ExtensionRuntime extensions, ObjectMapper json, FeishuTool sender, List<AiToolPlugin> builtins, AiToolDAO aiToolDAO, NoteDAO noteDAO,
                           OpenAiClient openAiClient, AiConfigService aiConfigService,
                           NoteContextBuilder noteContextBuilder, AppProperties appProperties) {
+        this.extensions = extensions;
+        this.json = json;
+        this.sender = sender;
         this.aiToolDAO = aiToolDAO;
         this.noteDAO = noteDAO;
         this.openAiClient = openAiClient;
@@ -76,8 +87,10 @@ public class AiToolRegistry {
     public List<AiToolVO> listActive(Long userId) {
         List<AiToolVO> result = new ArrayList<>();
         for (AiToolPlugin plugin : builtins.values()) {
-            result.add(toVO(plugin.id(), "builtin", plugin.name(), plugin.description(),
-                    plugin.renderType(), plugin.requiresModel(), plugin.insertable()));
+            var vo = toVO(plugin.id(), "builtin", plugin.name(), plugin.description(),
+                    plugin.renderType(), plugin.requiresModel(), plugin.insertable());
+            vo.setAgentCallable(plugin.agentCallable());
+            result.add(vo);
         }
         for (AiToolDO tool : aiToolDAO.findByUserIdOrderBySortOrderAscIdAsc(userId)) {
             if (!Boolean.TRUE.equals(tool.getEnabled())) {
@@ -85,6 +98,7 @@ public class AiToolRegistry {
             }
             result.add(toUserVO(tool));
         }
+        result.addAll(extensions.list(userId));
         return result;
     }
 
@@ -96,8 +110,17 @@ public class AiToolRegistry {
      * @return 结果
      */
     public AiToolRunVO run(Long userId, AiToolRunDTO dto) {
+        return execute(userId, dto, false);
+    }
+
+    AiToolRunVO execute(Long userId, AiToolRunDTO dto, boolean fromAgent) {
+        AiToolContext ctx = new AiToolContext(userId, noteDAO, openAiClient, aiConfigService,
+                noteContextBuilder, appProperties);
+        AiToolRequest request = new AiToolRequest(dto.getNoteId(), dto.getSelection(), dto.getSessionId(),
+                dto.getParams());
         String id = dto.getId();
         AiToolPlugin plugin;
+        if (id.startsWith("ext:")) return output(id, extensions.run(id, ctx, request, fromAgent));
         if (id.startsWith(USER_PREFIX)) {
             String toolId = id.substring(USER_PREFIX.length());
             AiToolDO tool = aiToolDAO.findFirstByUserIdAndToolId(userId, toolId);
@@ -107,6 +130,11 @@ public class AiToolRegistry {
             if (!Boolean.TRUE.equals(tool.getEnabled())) {
                 throw new BizException(ResultCode.BIZ_LIMIT, "该插件已停用，请到「我的插件」里启用");
             }
+            Workflow flow = Workflow.parse(tool.getSystemPrompt());
+            if (flow != null) {
+                if (fromAgent && (flow.outbound() || flow.model())) throw new BizException(ResultCode.BIZ_LIMIT);
+                return output(id, flow.execute(ctx, request, builtins, json, sender, Boolean.TRUE.equals(tool.getInsertable())));
+            }
             plugin = new DeclarativeToolPlugin(tool);
         } else {
             plugin = builtins.get(id);
@@ -114,11 +142,11 @@ public class AiToolRegistry {
                 throw new BizException(ResultCode.NOT_FOUND, "找不到这个插件");
             }
         }
-        AiToolContext ctx = new AiToolContext(userId, noteDAO, openAiClient, aiConfigService,
-                noteContextBuilder, appProperties);
-        AiToolRequest request = new AiToolRequest(dto.getNoteId(), dto.getSelection(), dto.getSessionId(),
-                dto.getParams());
-        AiToolResult result = plugin.run(ctx, request);
+        if (fromAgent && !plugin.agentCallable()) throw new BizException(ResultCode.BIZ_LIMIT);
+        return output(id, plugin.run(ctx, request));
+    }
+
+    private AiToolRunVO output(String id, AiToolResult result) {
         AiToolRunVO vo = new AiToolRunVO();
         vo.setToolId(id);
         vo.setRenderType(result.getRenderType());
@@ -127,8 +155,12 @@ public class AiToolRegistry {
     }
 
     private AiToolVO toUserVO(AiToolDO tool) {
-        return toVO(USER_PREFIX + tool.getToolId(), "user", tool.getName(), tool.getDescription(),
-                tool.getRenderType(), true, tool.getInsertable());
+        Workflow flow = Workflow.parse(tool.getSystemPrompt());
+        var vo = toVO(USER_PREFIX + tool.getToolId(), "user", tool.getName(), tool.getDescription(),
+                tool.getRenderType(), flow == null || flow.model(), tool.getInsertable());
+        vo.setAgentCallable(flow != null && !flow.model() && !flow.outbound());
+        vo.setOutbound(flow != null && flow.outbound());
+        return vo;
     }
 
     private static AiToolVO toVO(String id, String origin, String name, String description,

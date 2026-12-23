@@ -1,0 +1,7 @@
+{
+  "toolId": "xw-digest",
+  "name": "飞书待办摘要",
+  "description": "只分享未完成的任务，自动去重",
+  "systemPrompt": "#!xw/1\ntasks\nunique\nheading 今日待办\nfeishu",
+  "insertable": false
+}

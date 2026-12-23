@@ -8,13 +8,18 @@ server:
     uri-encoding: UTF-8
 
 spring:
+  sql:
+    init:
+      mode: ${XIAOWO_EXT_MIGRATE:always}
+      schema-locations: classpath:10_extensions.sql
+      encoding: UTF-8
   application:
     name: MyNote
   datasource:
     # 数据库口令支持环境变量覆盖，便于换机器部署时不把密码写死在仓库里
     url: jdbc:mysql://localhost:3306/newnote?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
     username: ${MYNOTE_DB_USER:root}
-    password: ${MYNOTE_DB_PASSWORD:20050702cj}
+    password: ${MYNOTE_DB_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
     hikari:
       minimum-idle: 3
@@ -46,11 +51,11 @@ spring:
 mynote:
   jwt:
     # 生产部署请通过环境变量覆盖；HS256 要求密钥不短于 32 字节
-    secret: ${MYNOTE_JWT_SECRET:mynote-dev-jwt-secret-key-please-change-in-production}
+    secret: ${MYNOTE_JWT_SECRET}
     expire-hours: 168
   crypto:
     # API Key 落库前的 AES-GCM 密钥，同样建议用环境变量覆盖
-    aes-key: ${MYNOTE_AES_KEY:mynote-dev-aes-key-change-me-32bytes!!}
+    aes-key: ${MYNOTE_AES_KEY}
   upload:
     dir: ${MYNOTE_UPLOAD_DIR:./upload}
     url-prefix: /upload
@@ -58,7 +63,7 @@ mynote:
     allowed-doc: md,markdown,txt
   http:
     # 自签名模型端点 / 公司代理（MITM）导致 PKIX 校验失败时置 true；默认 false
-    trust-all-certificates: true
+    trust-all-certificates: false
   ai:
     connect-timeout-seconds: 15
     read-timeout-seconds: 120

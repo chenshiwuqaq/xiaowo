@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginImport from '@/components/PluginImport.vue'
 import { onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { aiToolApi } from '@/api'
 import { getCode } from '@/api/http'
@@ -116,7 +117,7 @@ function validate(): string | null {
     return '插件标识只能由字母、数字、下划线、中划线组成（1~64 位，首字符为字母或数字）'
   }
   if (!form.name.trim()) return '请填写插件名称'
-  if (!form.systemPrompt.trim()) return '请填写系统提示词'
+  if (!form.systemPrompt.trim()) return '请填写脚本或系统提示词'
   return null
 }
 
@@ -223,11 +224,12 @@ function applyImport() {
         <path d="M9.5 12l1.8 1.8 3.4-3.6" />
       </svg>
       <div>
-        <p class="privacy__main">声明式插件会调用你配置的默认模型。</p>
+        <p class="privacy__main">XW/1 脚本支持本地处理、资料检索、模型调用与确认发送。</p>
         <p v-pre class="muted tiny">系统提示词决定插件的角色与行为；模板里的 {{note}}、{{selection}}、{{siblings}}、{{title}} 会被替换成当前笔记、选区、邻域摘要与标题。</p>
       </div>
     </div>
 
+    <PluginImport @load="item => { importJson = JSON.stringify(item); applyImport() }" />
     <div class="head-line">
       <h3 class="group__title">我的插件</h3>
       <div class="head-actions">
@@ -315,12 +317,12 @@ function applyImport() {
         </label>
 
         <label class="field-row field-row--full">
-          <span class="field-row__label">系统提示词</span>
+          <span class="field-row__label">XW/1 脚本或系统提示词</span>
           <textarea v-model="form.systemPrompt" class="field prompt-area" spellcheck="false" placeholder="定义这个插件的角色与行为，例如：你是古典诗词格律专家，只检查平仄与押韵，不评价意境……"></textarea>
         </label>
 
         <label class="field-row field-row--full">
-          <span class="field-row__label">用户模板</span>
+          <span class="field-row__label">用户模板（仅提示词插件）</span>
           <textarea v-model="form.userTemplate" class="field prompt-area" spellcheck="false" placeholder="{{note}}{{selection}}"></textarea>
           <span v-pre class="field-row__hint muted">可用变量：{{note}}（当前笔记）{{selection}}（选区）{{siblings}}（同目录摘要）{{title}}（标题）。</span>
         </label>

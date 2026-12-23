@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import PluginImport from '@/components/PluginImport.vue'
 import { reactive, ref, watch } from 'vue'
 import { aiToolApi, marketApi } from '@/api'
 import { ElMessage } from 'element-plus'
@@ -88,7 +89,7 @@ function validateManual(): string | null {
     return '插件标识只能由字母、数字、下划线、中划线组成（1~64 位，首字符为字母或数字）'
   }
   if (!form.name.trim()) return '请填写插件名称'
-  if (!form.systemPrompt.trim()) return '请填写系统提示词'
+  if (!form.systemPrompt.trim()) return '请填写脚本或系统提示词'
   return null
 }
 
@@ -187,6 +188,7 @@ async function submit() {
 
       <!-- 手动填写 manifest -->
       <div v-if="mode === 'manual'" class="form">
+        <PluginImport @load="item => Object.assign(form, { userTemplate: '' }, item)" />
         <label class="field-row">
           <span class="field-row__label">插件标识</span>
           <input v-model="form.toolId" class="field" type="text" spellcheck="false" placeholder="如 poetry-check" />
@@ -200,11 +202,11 @@ async function submit() {
           <input v-model="form.description" class="field" type="text" maxlength="500" placeholder="一句话说明这个插件做什么" />
         </label>
         <label class="field-row">
-          <span class="field-row__label">系统提示词</span>
+          <span class="field-row__label">XW/1 脚本或系统提示词</span>
           <textarea v-model="form.systemPrompt" class="field code" spellcheck="false" placeholder="定义这个插件的角色与行为……"></textarea>
         </label>
         <label class="field-row">
-          <span class="field-row__label">用户模板</span>
+          <span class="field-row__label">用户模板（仅提示词插件）</span>
           <textarea v-model="form.userTemplate" class="field code" spellcheck="false" placeholder="{{note}}{{selection}}"></textarea>
           <span v-pre class="field-row__hint muted">可用变量：{{note}} {{selection}} {{siblings}} {{title}}。</span>
         </label>

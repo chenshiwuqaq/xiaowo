@@ -23,6 +23,9 @@ public interface AiToolPlugin {
      */
     String id();
 
+    /** Only explicitly opted-in tools can be executed by the model. */
+    default boolean agentCallable() { return false; }
+
     /**
      * 展示名。
      *

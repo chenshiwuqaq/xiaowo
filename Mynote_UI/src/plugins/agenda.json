@@ -1,0 +1,7 @@
+{
+  "toolId": "xw-agenda",
+  "name": "会议行动清单",
+  "description": "提取未完成任务，去重并保留前十项",
+  "systemPrompt": "#!xw/1\ntasks\ntrim\nunique\ntake 10\nheading ## 行动清单",
+  "insertable": true
+}

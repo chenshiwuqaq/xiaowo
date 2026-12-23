@@ -48,6 +48,15 @@ public class AiToolResult {
      * @param data 结果 VO
      * @return 结果
      */
+    public static AiToolResult extension(String text, com.fasterxml.jackson.databind.JsonNode ui) {
+        if (ui == null) return text(text, "", true);
+        return new AiToolResult("text", Map.of("text", text, "ui", ui, "insertable", true));
+    }
+
+    public static AiToolResult preview(String destination, String text, String confirmation) {
+        return new AiToolResult("preview", Map.of("destination", destination, "text", text, "confirmation", confirmation));
+    }
+
     public static AiToolResult cards(Object data) {
         return new AiToolResult("cards", data);
     }

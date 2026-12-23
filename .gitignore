@@ -1,0 +1,8 @@
+/out/
+/deploy/__pycache__/
+/MyNote/upload/
+*.pem
+*.key
+.env
+.env.*
+!.env.example

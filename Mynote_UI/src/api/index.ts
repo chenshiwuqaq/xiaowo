@@ -1,5 +1,6 @@
 import { del, download, get, post, put } from './http'
 import type {
+  AgentAnswer,
   AiConfig,
   AiMessage,
   AiSession,
@@ -213,6 +214,10 @@ export const aiConfigApi = {
 
 /** AI 工具插件接口（可插拔工具 + 用户自定义插件管理） */
 export const aiToolApi = {
+  resume: (data: { noteId: number; ticket: string; tools: string[] }) =>
+    post<AgentAnswer>('/ai/tools/agent/resume', data, { timeout: 200000 }),
+  agent: (data: { noteId: number; goal: string; tools: string[]; selection?: string }) =>
+    post<AgentAnswer>('/ai/tools/agent', data, { timeout: 200000 }),
   /** 当前可用插件清单（内置 + 已启用的用户插件） */
   list: () => get<AiTool[]>('/ai/tools'),
   /** 通用执行 */

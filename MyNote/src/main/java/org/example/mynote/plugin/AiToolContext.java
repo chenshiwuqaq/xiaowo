@@ -1,6 +1,9 @@
 package org.example.mynote.plugin;
 
 import org.example.mynote.ai.AiRuntimeConfig;
+import org.example.mynote.common.BizException;
+import org.example.mynote.common.ResultCode;
+import org.example.mynote.entity.NoteDO;
 import org.example.mynote.ai.NoteContextBuilder;
 import org.example.mynote.ai.OpenAiClient;
 import org.example.mynote.config.AppProperties;
@@ -38,6 +41,14 @@ public class AiToolContext {
         this.aiConfigService = aiConfigService;
         this.noteContextBuilder = noteContextBuilder;
         this.appProperties = appProperties;
+    }
+
+    public NoteDO requireNote(Long id) {
+        var note = id == null ? null : noteDAO.findFirstByIdAndUserId(id, userId);
+        if (note == null || Boolean.TRUE.equals(note.getDeleted())) {
+            throw new BizException(ResultCode.NOT_FOUND);
+        }
+        return note;
     }
 
     public Long userId() {

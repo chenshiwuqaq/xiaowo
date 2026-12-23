@@ -56,10 +56,9 @@ public class AiToolServiceImpl implements AiToolService {
     public AiToolDetailVO save(Long userId, AiToolSaveDTO dto) {
         validate(dto);
         AiToolDO entity = dto.getId() == null ? null : aiToolDAO.findFirstByIdAndUserId(dto.getId(), userId);
-        if (entity == null) {
-            // id 未传或失效：按 toolId 查找，撞上就当作更新，避免撞唯一键
-            AiToolDO exists = aiToolDAO.findFirstByUserIdAndToolId(userId, dto.getToolId());
-            entity = exists;
+        if (dto.getId() != null && entity == null) throw new BizException(ResultCode.NOT_FOUND);
+        if (entity == null && aiToolDAO.findFirstByUserIdAndToolId(userId, dto.getToolId().trim()) != null) {
+            throw new BizException(ResultCode.BIZ_LIMIT, "标识已存在，请换一个标识或编辑原插件");
         }
         boolean isNew = entity == null;
         if (isNew) {
@@ -67,6 +66,7 @@ public class AiToolServiceImpl implements AiToolService {
             entity.setUserId(userId);
             entity.setCreateTime(LocalDateTime.now());
         }
+        org.example.mynote.plugin.Workflow.parse(dto.getSystemPrompt());
         entity.setToolId(dto.getToolId().trim());
         entity.setName(dto.getName().trim());
         entity.setDescription(trimToNull(dto.getDescription()));

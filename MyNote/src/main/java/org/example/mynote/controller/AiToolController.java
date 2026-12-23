@@ -1,6 +1,7 @@
 package org.example.mynote.controller;
 
 import jakarta.validation.Valid;
+import org.example.mynote.plugin.WritingAgent;
 import org.example.mynote.common.Result;
 import org.example.mynote.common.UserContext;
 import org.example.mynote.dto.AiToolRunDTO;
@@ -37,7 +38,20 @@ public class AiToolController {
 
     private final AiToolService aiToolService;
 
-    public AiToolController(AiToolRegistry registry, AiToolService aiToolService) {
+    private final WritingAgent agent;
+
+    @PostMapping("/agent")
+    public Result<WritingAgent.Answer> agent(@Valid @RequestBody WritingAgent.Request task) {
+        return Result.ok(agent.run(UserContext.require(), task));
+    }
+
+    @PostMapping("/agent/resume")
+    public Result<WritingAgent.Answer> resume(@Valid @RequestBody WritingAgent.Resume request) {
+        return Result.ok(agent.resume(UserContext.require(), request));
+    }
+
+    public AiToolController(WritingAgent agent, AiToolRegistry registry, AiToolService aiToolService) {
+        this.agent = agent;
         this.registry = registry;
         this.aiToolService = aiToolService;
     }
@@ -60,7 +74,10 @@ public class AiToolController {
      */
     @PostMapping("/run")
     public Result<AiToolRunVO> run(@Valid @RequestBody AiToolRunDTO dto) {
-        return Result.ok(registry.run(UserContext.require(), dto));
+        Long user = UserContext.require();
+        var result = registry.run(user, dto);
+        agent.record(user, dto, result);
+        return Result.ok(result);
     }
 
     /**

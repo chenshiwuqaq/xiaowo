@@ -25,6 +25,9 @@ public class KnowledgeToolPlugin implements AiToolPlugin {
     }
 
     @Override
+    public boolean agentCallable() { return true; }
+
+    @Override
     public String id() {
         return "knowledge";
     }

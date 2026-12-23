@@ -60,7 +60,7 @@ function setFeature(type: number, key: string, checked: boolean) {
 
 async function loadPlugins() {
   try {
-    plugins.value = await aiToolApi.list()
+    plugins.value = (await aiToolApi.list()).filter(tool => !tool.id.startsWith('ext:'))
   } catch {
     plugins.value = []
   }

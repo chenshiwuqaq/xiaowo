@@ -25,6 +25,9 @@ public class ReferenceToolPlugin implements AiToolPlugin {
     }
 
     @Override
+    public boolean agentCallable() { return true; }
+
+    @Override
     public String id() {
         return "references";
     }

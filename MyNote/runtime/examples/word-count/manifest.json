@@ -1,0 +1,17 @@
+{
+  "id": "word-count",
+  "name": "术语频次",
+  "description": "在本机区分大小写，统计当前笔记的术语出现次数和命中行数。",
+  "version": "1.0.0",
+  "runtime": "js",
+  "permissions": ["note.read", "ui"],
+  "tools": [{
+    "name": "count",
+    "description": "统计指定术语在当前笔记中的非重叠出现次数及命中行数",
+    "inputSchema": {
+      "type": "object",
+      "properties": { "term": { "type": "string", "description": "要查询的术语" } },
+      "required": ["term"]
+    }
+  }]
+}

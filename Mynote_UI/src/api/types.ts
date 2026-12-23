@@ -171,9 +171,18 @@ export interface AiConfig {
 }
 
 /** AI 工具插件清单项（助手面板） */
+export interface AgentAnswer {
+  steps: string[]
+  text: string
+  pending?: { ticket: string; toolId: string; args: Record<string, unknown>; description: string }
+}
+
 export interface AiTool {
+  inputSchema?: import('./extensions').ToolSchema
+  agentCallable?: boolean
+  outbound?: boolean
   id: string
-  origin: 'builtin' | 'user'
+  origin: 'builtin' | 'user' | 'extension' | 'ext'
   name: string
   description?: string
   renderType: 'text' | 'cards' | 'references' | string
@@ -183,6 +192,7 @@ export interface AiTool {
 
 /** text 渲染类型的结果数据体 */
 export interface AiToolTextData {
+  ui?: { title?: string; columns: string[]; rows: string[][] }
   text: string
   model?: string
   insertable?: boolean
@@ -322,6 +332,7 @@ export interface PageResult<T> {
 
 /** 插件市场条目（卡片） */
 export interface MarketPlugin {
+  capabilityLabel?: string
   id: number
   authorId: number
   authorName: string

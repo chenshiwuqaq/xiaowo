@@ -18,6 +18,9 @@ public class AiToolVO implements Serializable {
      * 有效 id：内置为短名，用户插件为 user:toolId
      */
     private String id;
+    private com.fasterxml.jackson.databind.JsonNode inputSchema;
+    private boolean agentCallable;
+    private boolean outbound;
 
     /**
      * 来源：builtin / user

@@ -1,0 +1,7 @@
+{
+  "toolId": "xw-questions",
+  "name": "采访问题库",
+  "description": "汇总带中文问号的行并自动编号",
+  "systemPrompt": "#!xw/1\nnote\ntrim\nkeep ？\nunique\nnumber",
+  "insertable": true
+}

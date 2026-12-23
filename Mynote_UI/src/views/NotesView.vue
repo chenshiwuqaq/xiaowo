@@ -35,7 +35,8 @@ const titleRef = ref('')
 const noteTypeRef = ref<number>(4)
 const tagNamesRef = ref<string[]>([])
 const editorRef = ref<InstanceType<typeof NoteEditor> | null>(null)
-const aiOpen = ref(false)
+const testingExtension = /^\d+$/.test(String(route.query.extension)) ? Number(route.query.extension) : undefined
+const aiOpen = ref(!!testingExtension)
 const tagInput = ref('')
 
 const fontSize = computed(() => userStore.profile?.fontSize ?? 16)
@@ -77,6 +78,9 @@ const selectedCount = computed(() => selectedIds.value.size)
 onMounted(async () => {
   await Promise.all([notes.loadFolders(), notes.loadTags(), notes.refreshAiStatus()])
   await notes.loadNotes()
+  if (testingExtension) {
+    ElMessage.info('打开或新建一篇测试笔记，助手会优先显示所选扩展。')
+  }
   // 从主页跳转过来的 ?open=id，直接打开对应笔记，并把目录切到该笔记所在位置
   const openId = Number(route.query.open)
   if (Number.isFinite(openId) && openId > 0) {
@@ -993,6 +997,8 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
             class="work__ai"
             :note-id="notes.current.id"
             :enabled-tools="enabledTools"
+            :pending-save="notes.dirty || notes.saving"
+            :testing-extension="testingExtension"
             :selection="notes.selection"
             :configured="notes.aiConfigured"
             :model="notes.aiStatus?.model ?? null"

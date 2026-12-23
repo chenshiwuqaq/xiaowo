@@ -87,7 +87,7 @@ async function usePlugin() {
     detail.value.useCount = state.useCount
     emit('changed')
     ElMessage.success(
-      state.newlyUsed ? `已装进「我的插件」（${state.toolId}）` : '你已装过这个插件，使用数已累计',
+      '插件已在「我的插件」中，请到「书写习惯」为笔记类型开启',
     )
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '使用失败')
@@ -181,6 +181,7 @@ function fmtTime(raw?: string | null): string {
             <h2>{{ detail.name }}</h2>
             <div class="d-head__chips">
               <span class="chip chip--brand">{{ detail.categoryName }}</span>
+        <span class="chip" v-if="detail.capabilityLabel">{{ detail.capabilityLabel }}</span>
               <span class="chip">{{ detail.toolId }}</span>
               <span v-if="detail.insertable !== false" class="chip">可插入正文</span>
             </div>
@@ -208,7 +209,7 @@ function fmtTime(raw?: string | null): string {
             {{ detail.liked ? '取消爱心' : '点爱心' }}
           </button>
           <button type="button" class="btn" :disabled="useBusy" @click="usePlugin">
-            {{ detail.used ? '已安装' : '安装使用' }}
+            {{ detail.used ? '再次安装' : '安装使用' }}
           </button>
           <button type="button" class="btn btn--primary" @click="copyJson">复制 JSON</button>
         </div>
@@ -216,7 +217,7 @@ function fmtTime(raw?: string | null): string {
         <section class="d-sec">
           <h3 class="d-sec__title">插件设定（manifest）</h3>
           <div class="d-field">
-            <span class="d-field__label">系统提示词</span>
+            <span class="d-field__label">{{ detail.systemPrompt?.trimStart().startsWith('#!xw/') ? 'XW/1 脚本' : '系统提示词' }}</span>
             <pre class="d-code">{{ detail.systemPrompt || '（空）' }}</pre>
           </div>
           <div class="d-field">
