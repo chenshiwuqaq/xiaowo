@@ -19,8 +19,12 @@ SSH = r'C:\Windows\System32\OpenSSH\ssh.exe'
 
 
 def git(*args):
-    return subprocess.check_output([GIT, '-c', 'http.sslBackend=schannel', '-c',
-                                    'credential.helper=', *args], cwd=HOME, timeout=180).decode().strip()
+    options = ['-c', 'http.sslBackend=schannel', '-c', 'credential.helper=',
+               '-c', 'http.version=HTTP/1.1']
+    proxy = urllib.request.getproxies().get('https', '')
+    if re.fullmatch(r'https?://(?:127\.0\.0\.1|localhost):\d+', proxy):
+        options += ['-c', 'http.https://github.com/.proxy=' + proxy]
+    return subprocess.check_output([GIT, *options, *args], cwd=HOME, timeout=180).decode().strip()
 
 
 def head():
@@ -80,9 +84,11 @@ def run():
         repo = HOME / 'source.git'
         if not repo.exists():
             git('init', '--bare', str(repo))
-        git('-C', str(repo), 'fetch', '--no-tags', '--depth=1', REMOTE, 'refs/heads/master')
-        if git('-C', str(repo), 'rev-parse', 'FETCH_HEAD') != rev:
-            raise RuntimeError('Remote changed, retry on next poll')
+        cached = git('-C', str(repo), 'rev-parse', '--verify', 'HEAD') if (repo / 'refs/heads/master').exists() else ''
+        if cached != rev:
+            git('-C', str(repo), 'fetch', '--no-tags', '--depth=1', REMOTE, 'refs/heads/master')
+            if git('-C', str(repo), 'rev-parse', 'FETCH_HEAD') != rev:
+                raise RuntimeError('Remote changed, retry on next poll')
         archive = HOME / 'tree.zip'
         git('-C', str(repo), 'archive', '--format=zip', '--output=' + str(archive),
             rev, 'MyNote', 'Mynote_UI', 'deploy')
@@ -108,10 +114,11 @@ def run():
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--check']:
+    if sys.argv[1:] in (['--check'], ['--check-ssh']):
         if not send('check').startswith('XIAOWO_READY '):
             sys.exit(1)
-        print(head())
+        if sys.argv[1] == '--check':
+            print(head())
     else:
         import traceback
         with (HOME / 'last.log').open('w', encoding='utf8') as log:
