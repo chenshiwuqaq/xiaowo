@@ -76,6 +76,9 @@ const selectedCount = computed(() => selectedIds.value.size)
 
 // ---------- 初始化 ----------
 onMounted(async () => {
+  // 从其它页面返回时，store 里仍保留着上次打开的笔记；本页的编辑镜像（正文/标题/类型/标签）
+  // 是组件局部状态，需要先按 store 恢复，否则目录和列表虽已选中，编辑区却是空的。
+  if (notes.current) syncFromCurrent()
   await Promise.all([notes.loadFolders(), notes.loadTags(), notes.refreshAiStatus()])
   await notes.loadNotes()
   if (testingExtension) {
