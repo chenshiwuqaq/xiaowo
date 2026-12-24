@@ -159,7 +159,6 @@ async function save() {
 <template>
   <section class="card sec">
     <h2 class="sec__title">基础信息</h2>
-    <p class="sec__desc muted">昵称与邮箱会展示在小窝的各个角落。</p>
 
     <div v-if="feedback" class="fb" :class="`fb--${feedback.kind}`" role="status">{{ feedback.text }}</div>
 
@@ -176,7 +175,6 @@ async function save() {
           {{ uploading ? '上传中…' : '上传头像' }}
         </button>
         <input ref="fileInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden @change="onAvatarPicked" />
-        <p class="muted tiny">建议正方形、2MB 以内；选定后会自动保存进资料。</p>
       </div>
     </div>
 
@@ -186,7 +184,7 @@ async function save() {
       <label class="field-row">
         <span class="field-row__label">账号</span>
         <input class="field field--disabled" :value="account" disabled title="账号注册后不可修改" />
-        <span class="field-row__hint muted">账号注册后不可修改，请牢记它。</span>
+        <span class="field-row__hint muted">账号注册后不可修改。</span>
       </label>
 
       <label class="field-row">
@@ -197,12 +195,12 @@ async function save() {
 
       <label class="field-row">
         <span class="field-row__label">邮箱</span>
-        <input v-model="form.email" class="field" maxlength="64" placeholder="用于找回密码，不会公开展示" />
+        <input v-model="form.email" class="field" maxlength="64" placeholder="用于找回密码。" />
       </label>
 
       <label class="field-row">
         <span class="field-row__label">简介</span>
-        <textarea v-model="form.intro" class="field" rows="3" maxlength="500" placeholder="一两句话，说说你在写什么"></textarea>
+        <textarea v-model="form.intro" class="field" rows="3" maxlength="500" placeholder="简单介绍你自己"></textarea>
         <span class="field-row__hint muted">{{ form.intro.trim().length }}/500</span>
       </label>
     </div>

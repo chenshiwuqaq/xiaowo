@@ -137,8 +137,6 @@ async function saveToAccount() {
 <template>
   <section class="card sec">
     <h2 class="sec__title">外观主题</h2>
-    <p class="sec__desc muted">下面的改动即刻生效；想留在账号里，记得点底部的「保存到账号」。</p>
-
     <div v-if="feedback" class="fb" :class="`fb--${feedback.kind}`" role="status">{{ feedback.text }}</div>
 
     <!-- 主色 -->
