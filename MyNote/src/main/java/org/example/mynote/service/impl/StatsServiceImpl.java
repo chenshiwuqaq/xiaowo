@@ -1,7 +1,7 @@
 package org.example.mynote.service.impl;
 
 import org.example.mynote.common.BizException;
-import org.example.mynote.common.Constants;
+import org.example.mynote.service.AccountPreferences;
 import org.example.mynote.common.ResultCode;
 import org.example.mynote.common.UserContext;
 import org.example.mynote.dao.NoteDAO;
@@ -24,7 +24,6 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -97,21 +96,6 @@ public class StatsServiceImpl implements StatsService {
             365, "连续 365 天，一年都没放下笔");
 
     /**
-     * 类型码 → 中文名。用有序的不可变映射：主页扇区按它出图（顺序稳定），
-     * 卡片取名字也用它，两处共用一份，不会出现"分布图有随笔、卡片说其他"
-     */
-    private static final Map<Integer, String> NOTE_TYPE_NAMES;
-
-    static {
-        Map<Integer, String> names = new LinkedHashMap<>(4);
-        names.put(Constants.NOTE_TYPE_RESEARCH, "科研");
-        names.put(Constants.NOTE_TYPE_LIFE, "生活");
-        names.put(Constants.NOTE_TYPE_FICTION, "小说");
-        names.put(Constants.NOTE_TYPE_ESSAY, "随笔");
-        NOTE_TYPE_NAMES = Collections.unmodifiableMap(names);
-    }
-
-    /**
      * 脏数据或将来新增类型的归集码，保证各扇区数量之和等于 noteCount
      */
     private static final int OTHER_NOTE_TYPE = 0;
@@ -135,7 +119,10 @@ public class StatsServiceImpl implements StatsService {
 
     private final WritingLogDAO writingLogDAO;
 
-    public StatsServiceImpl(UserDAO userDAO, NoteDAO noteDAO, WritingLogDAO writingLogDAO) {
+    private final AccountPreferences account;
+
+    public StatsServiceImpl(UserDAO userDAO, NoteDAO noteDAO, WritingLogDAO writingLogDAO, AccountPreferences account) {
+        this.account = account;
         this.userDAO = userDAO;
         this.noteDAO = noteDAO;
         this.writingLogDAO = writingLogDAO;
@@ -172,10 +159,12 @@ public class StatsServiceImpl implements StatsService {
         vo.setStreakDays(streakDays);
         vo.setLastMilestone(resolveMilestoneText(streakDays));
 
-        vo.setTypeDistribution(buildTypeDistribution(briefs));
-        vo.setTopNotes(toBriefVOList(filterTopNotes(briefs)));
+        Map<Integer, String> names = new LinkedHashMap<>();
+        account.noteTypes(user.getAiFeatureMap()).items().forEach(type -> names.put(type.id(), type.name()));
+        vo.setTypeDistribution(buildTypeDistribution(briefs, names));
+        vo.setTopNotes(toBriefVOList(filterTopNotes(briefs), names));
         vo.setRecentNotes(toBriefVOList(
-                noteDAO.findRecent(userId, PageRequest.of(0, RECENT_NOTE_LIMIT))));
+                noteDAO.findRecent(userId, PageRequest.of(0, RECENT_NOTE_LIMIT)), names));
 
         // 趋势窗口是热力图窗口的尾部，两次输出只查一次日志
         LocalDate calendarStart = today.minusDays(OVERVIEW_CALENDAR_DAYS - 1L);
@@ -274,26 +263,26 @@ public class StatsServiceImpl implements StatsService {
     /**
      * 类型分布。
      *
-     * <p>四个已知类型即使一篇都没有也要输出（值为 0），否则环形图的图例与配色会随数据缺失跳动；
+     * <p>账户中的所有类型即使一篇都没有也要输出（值为 0），否则环形图的图例与配色会随数据缺失跳动；
      * 未知编码与空值统一归到"其他"，保证各扇区之和等于 noteCount，前端无需再校验守恒。</p>
      *
      * @param briefs 一次 findAllBrief 的结果
-     * @return 按类型码 1→4 排列的分布，必要时尾部追加"其他"
+     * @return 按账户配置顺序 排列的分布，必要时尾部追加"其他"
      */
-    private List<TypeCountVO> buildTypeDistribution(List<NoteDAO.NoteBrief> briefs) {
-        Map<Integer, Long> counted = new HashMap<>(NOTE_TYPE_NAMES.size());
+    private List<TypeCountVO> buildTypeDistribution(List<NoteDAO.NoteBrief> briefs, Map<Integer, String> names) {
+        Map<Integer, Long> counted = new HashMap<>(names.size());
         long otherCount = 0L;
         for (NoteDAO.NoteBrief brief : briefs) {
             Integer type = brief.getNoteType();
-            if (type == null || !NOTE_TYPE_NAMES.containsKey(type)) {
+            if (type == null || !names.containsKey(type)) {
                 otherCount++;
                 continue;
             }
             counted.merge(type, 1L, Long::sum);
         }
 
-        List<TypeCountVO> distribution = new ArrayList<>(NOTE_TYPE_NAMES.size() + 1);
-        for (Map.Entry<Integer, String> entry : NOTE_TYPE_NAMES.entrySet()) {
+        List<TypeCountVO> distribution = new ArrayList<>(names.size() + 1);
+        for (Map.Entry<Integer, String> entry : names.entrySet()) {
             distribution.add(buildTypeCount(entry.getKey(), entry.getValue(),
                     counted.getOrDefault(entry.getKey(), 0L)));
         }
@@ -440,22 +429,22 @@ public class StatsServiceImpl implements StatsService {
      * @param briefs DAO 投影列表
      * @return VO 列表，入参为空时返回空列表
      */
-    private List<NoteBriefVO> toBriefVOList(List<NoteDAO.NoteBrief> briefs) {
+    private List<NoteBriefVO> toBriefVOList(List<NoteDAO.NoteBrief> briefs, Map<Integer, String> names) {
         List<NoteBriefVO> list = new ArrayList<>(briefs.size());
         for (NoteDAO.NoteBrief brief : briefs) {
-            list.add(toBriefVO(brief));
+            list.add(toBriefVO(brief, names));
         }
         return list;
     }
 
-    private NoteBriefVO toBriefVO(NoteDAO.NoteBrief brief) {
+    private NoteBriefVO toBriefVO(NoteDAO.NoteBrief brief, Map<Integer, String> names) {
         NoteBriefVO vo = new NoteBriefVO();
         vo.setId(brief.getId());
         vo.setTitle(brief.getTitle());
         vo.setSummary(brief.getSummary());
         vo.setFolderId(brief.getFolderId());
         vo.setNoteType(brief.getNoteType());
-        vo.setNoteTypeName(NOTE_TYPE_NAMES.getOrDefault(brief.getNoteType(), OTHER_NOTE_TYPE_NAME));
+        vo.setNoteTypeName(names.getOrDefault(brief.getNoteType(), OTHER_NOTE_TYPE_NAME));
         vo.setWordCount(brief.getWordCount() == null ? ZERO_WORDS : brief.getWordCount());
         vo.setTop(Boolean.TRUE.equals(brief.getTop()));
         vo.setCreateTime(formatDateTime(brief.getCreateTime()));

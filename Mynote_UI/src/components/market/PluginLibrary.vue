@@ -105,7 +105,7 @@ async function connect(){
   </template>
   <template v-else>
     <div class="line"><h2 class="grow">已安装</h2><input v-model="query" class="field" placeholder="搜索已安装插件"></div>
-    <p class="muted">在「个人设置 → 书写习惯」为笔记类型勾选提示词和快捷工作流。更新时会再次核对权限。</p>
+    <p class="muted">在「个人设置 → 笔记类型」为笔记类型勾选提示词和快捷工作流。更新时会再次核对权限。</p>
     <article v-for="t in mine.filter(t=>t.marketId&&matches(t.name))" :key="t.id" class="line card">
       <div class="grow"><strong>{{t.name}}</strong><p class="muted">{{find(t.pluginId!)?.author}} · {{t.enabled?'已启用':'已停用'}}</p></div>
       <button class="btn btn--sm" @click="detail=t.marketId!">详情与更新</button>

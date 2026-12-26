@@ -1,58 +1,8 @@
 import { useUserStore } from './user'
 import { defineStore } from 'pinia'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { folderApi, noteApi, tagApi, aiApi } from '@/api'
 import type { AiStatus, FolderNode, NoteDetail, NoteItem, Tag } from '@/api/types'
-
-/** 笔记类型：与后端 Constants 对齐，1 科研 2 生活 3 小说 4 随笔 */
-export const NOTE_TYPES = [
-  { value: 1, label: '科研', hint: '助手会检索相关文献' },
-  { value: 2, label: '生活', hint: '助手会浮现时代与生活常识' },
-  { value: 3, label: '小说', hint: '助手会给出背景知识与一致性检查' },
-  { value: 4, label: '随笔', hint: '通用对话与改写' },
-] as const
-
-/** 单个笔记类型可开关的插件：key 为插件有效 id（knowledge / references / user:xxx），value 是否启用 */
-export type NoteTypeFeatureFlags = Record<string, boolean>
-
-/** 默认开关：科研→文献；生活/小说→背景知识；随笔→无（内置插件的初始值） */
-export const AI_FEATURE_DEFAULTS: Record<number, NoteTypeFeatureFlags> = {
-  1: { knowledge: false, references: true },
-  2: { knowledge: true, references: false },
-  3: { knowledge: true, references: false },
-  4: { knowledge: false, references: false },
-}
-
-/** 解析后端返回的 aiFeatureMap JSON（缺失/损坏时回落默认），保证四个类型都有值，用户插件开关原样保留 */
-export function parseAiFeatureMap(json?: string | null): Record<number, NoteTypeFeatureFlags> {
-  const map: Record<number, NoteTypeFeatureFlags> = {}
-  for (const [key, value] of Object.entries(AI_FEATURE_DEFAULTS)) {
-    map[Number(key)] = { ...value }
-  }
-  if (!json) return map
-  try {
-    const parsed = JSON.parse(json) as Record<string, Record<string, boolean> | undefined>
-    if (parsed && typeof parsed === 'object') {
-      for (const key of Object.keys(AI_FEATURE_DEFAULTS)) {
-        const item = parsed[key]
-        const entry = map[Number(key)]
-        if (entry && item && typeof item === 'object') {
-          for (const [pluginKey, enabled] of Object.entries(item)) {
-            if (typeof enabled === 'boolean') entry[pluginKey] = enabled
-          }
-        }
-      }
-    }
-  } catch {
-    /* 忽略损坏配置，使用默认 */
-  }
-  return map
-}
-
-/** 序列化开关配置为后端存储用的 JSON 字符串 */
-export function serializeAiFeatureMap(map: Record<number, NoteTypeFeatureFlags>): string {
-  return JSON.stringify(map)
-}
 
 /**
  * 笔记工作区状态。
@@ -99,7 +49,19 @@ export const useNotesStore = defineStore('notes', () => {
     return out
   })
 
-  const currentType = computed(() => current.value?.noteType ?? 4)
+  // 类型编号属于各自账户。切换账号时不能复用上个账户的当前笔记。
+  watch(() => user.profile?.id, (_, previous) => {
+    if (previous == null) return
+    closeNote()
+    notes.value = []
+    trash.value = []
+    folders.value = []
+    tags.value = []
+    activeFolderId.value = 0
+    filterTagId.value = undefined
+    keyword.value = ''
+  })
+  const currentType = computed(() => current.value?.noteType ?? user.profile?.noteTypes.defaultId)
   const aiConfigured = computed(() => Boolean(aiStatus.value?.configured))
 
   async function loadFolders() {
@@ -144,7 +106,7 @@ export const useNotesStore = defineStore('notes', () => {
   async function createNote(payload: { folderId?: number; noteType?: number; title?: string; content?: string }) {
     const created = await noteApi.create({
       folderId: payload.folderId ?? activeFolderId.value,
-      noteType: payload.noteType ?? 4,
+      noteType: payload.noteType,
       title: payload.title ?? '',
       content: payload.content ?? '',
     })
@@ -226,7 +188,6 @@ export const useNotesStore = defineStore('notes', () => {
   }
 
   return {
-    NOTE_TYPES,
     folders,
     notes,
     trash,

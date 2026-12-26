@@ -12,6 +12,14 @@ import org.example.mynote.entity.UserDO;
 import org.example.mynote.service.AiConfigService;
 import org.example.mynote.service.AiService;
 import org.example.mynote.service.UserService;
+import org.example.mynote.service.NoteService;
+import org.example.mynote.service.NoteTypeService;
+import org.example.mynote.service.StatsService;
+import org.example.mynote.service.GrowthService;
+import org.example.mynote.ai.NoteContextBuilder;
+import org.springframework.mock.web.MockMultipartFile;
+import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +49,11 @@ class MyNoteApplicationTests {
     @Autowired UserDAO users;
     @Autowired NoteDAO notes;
     @Autowired UserService profiles;
+    @Autowired NoteTypeService types;
+    @Autowired StatsService stats;
+    @Autowired NoteService library;
+    @Autowired GrowthService growth;
+    @Autowired NoteContextBuilder context;
     @Autowired AiConfigService models;
     @Autowired AiService ai;
     @Autowired ObjectMapper json;
@@ -90,6 +103,65 @@ class MyNoteApplicationTests {
         dto.setFontSize(16);
         dto.setDailyGoal(500);
         return dto;
+    }
+
+    @Test
+    void customTypesFollowAccountNotesImportsAndAssistant() {
+        var original = profiles.getProfile().getNoteTypes();
+        assertEquals(4, original.items().size());
+        assertEquals(4, original.defaultId());
+        assertEquals(List.of("references"), original.require(1).plugins());
+        assertEquals(List.of("knowledge"), original.require(3).plugins());
+        assertTrue(original.require(4).plugins().isEmpty());
+        var plugins = List.of("knowledge", "user:review", "ext:17:walk");
+        var edit = new NoteTypeService.Edit("旅行手册", "life", plugins, true);
+        assertThrows(BizException.class, () -> types.save(null, edit, Set.of()));
+        var catalog = types.save(null, edit, Set.copyOf(plugins));
+        int id = catalog.defaultId();
+        assertEquals(5, id);
+        assertThrows(BizException.class, () -> types.save(null, edit, Set.copyOf(plugins)));
+        var newNote = library.create(new NoteSaveDTO());
+        assertEquals(id, newNote.getNoteType());
+        var update = new NoteUpdateDTO();
+        update.setNoteType(id);
+        assertEquals("旅行手册", library.update(noteId, update).getNoteTypeName());
+        var file = new MockMultipartFile("file", "test.md", "text/plain", "你好".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(1, library.importNotes(new MockMultipartFile[]{file}, 0L, id).getSuccess());
+        assertEquals("life", context.build(userId, noteId).getMode());
+
+        types.save(id, new NoteTypeService.Edit("田野调查", "research", List.of("references"), false), Set.of("references"));
+        assertEquals("田野调查", library.detail(noteId).getNoteTypeName());
+        assertTrue(library.list(null, null, null).stream().allMatch(n -> n.getNoteTypeName().equals("田野调查")));
+        assertEquals("research", context.build(userId, noteId).getMode());
+        var draft = new AiCompletionDTO(noteId, "标题", id, "前文", "", null, 1L);
+        assertTrue(context.completion(userId, draft).get(1).getContent().contains("田野调查"));
+        var home = stats.overview();
+        assertEquals(3L, home.getTypeDistribution().stream().filter(t -> t.getName().equals("田野调查")).findFirst().orElseThrow().getCount());
+        assertEquals("田野调查", home.getRecentNotes().get(0).getNoteTypeName());
+        growth.checkIn();
+        profiles.updateSettings(settings());
+        assertEquals(List.of("references"), profiles.getProfile().getNoteTypes().require(id).plugins());
+        UserContext.set(createUser());
+        assertEquals(4, types.forUser(UserContext.require()).items().size());
+        var dto = new NoteSaveDTO();
+        dto.setNoteType(id);
+        assertThrows(BizException.class, () -> library.create(dto));
+        assertThrows(BizException.class, () -> library.importNotes(new MockMultipartFile[]{file}, 0L, id));
+        assertThrows(BizException.class, () -> types.save(id, edit, Set.copyOf(plugins)));
+    }
+
+    @Test
+    void builtinsKeepTheirIdsAndLegacyPluginChoices() {
+        var preferences = settings();
+        preferences.setAiFeatureMap("{\"1\":{\"references\":false,\"user:one\":true}}");
+        profiles.updateSettings(preferences);
+        assertEquals(List.of("user:one"), types.forUser(userId).require(1).plugins());
+        var result = types.save(3, new NoteTypeService.Edit("故事", "creation", List.of(), false), Set.of());
+        assertEquals("故事", library.detail(noteId).getNoteTypeName());
+        assertEquals(List.of("user:one"), result.require(1).plugins());
+        assertFalse(result.require(3).allExtensions());
+        assertTrue(result.require(3).plugins().isEmpty());
+        assertThrows(BizException.class, () -> types.save(3, new NoteTypeService.Edit(" 科研 ", "creation", List.of(), false), Set.of()));
     }
 
     @Test

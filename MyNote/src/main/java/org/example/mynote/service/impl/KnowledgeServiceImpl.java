@@ -66,9 +66,10 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         NoteDO note = noteId == null ? null : noteDAO.findFirstByIdAndUserId(noteId, userId);
         String haystack = buildHaystack(note, text);
         KnowledgeResultVO result = new KnowledgeResultVO();
+        var type = note == null ? null : contextBuilder.typeOf(note);
+        result.setMode(type == null ? "general" : type.mode());
+        result.setModeName(type == null ? "通用" : type.name());
         if (haystack.isEmpty()) {
-            result.setMode("general");
-            result.setModeName("通用");
             result.setCards(new ArrayList<>());
             result.setTriggerWords(new ArrayList<>());
             result.setReason("正文还太少，等写下一些具体内容我再浮现背景知识。");
@@ -80,10 +81,6 @@ public class KnowledgeServiceImpl implements KnowledgeService {
         for (KnowledgeVO card : hits) {
             triggers.addAll(card.getHitWords());
         }
-        String mode = note == null ? "general" : contextBuilder.modeOf(note.getNoteType());
-        result.setMode(mode);
-        result.setModeName("research".equals(mode) ? "科研" : "creation".equals(mode) ? "小说"
-                : "life".equals(mode) ? "生活" : "通用");
         result.setCards(hits);
         result.setTriggerWords(new ArrayList<>(triggers));
         result.setReason(hits.isEmpty() ? buildMissReason(haystack)

@@ -20,7 +20,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import FolderTree from '@/components/notes/FolderTree.vue'
 import NoteEditor from '@/components/notes/NoteEditor.vue'
 import AiPanel from '@/components/notes/AiPanel.vue'
-import { parseAiFeatureMap, useNotesStore } from '@/stores/notes'
+import { useNotesStore } from '@/stores/notes'
 import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
 
@@ -41,12 +41,9 @@ const aiOpen = ref(!!testingExtension)
 const tagInput = ref('')
 
 const fontSize = computed(() => userStore.profile?.fontSize ?? 16)
-const enabledTools = computed(() => {
-  const flags = parseAiFeatureMap(userStore.profile?.aiFeatureMap)[notes.current?.noteType ?? 4] ?? {}
-  return Object.entries(flags)
-    .filter(([, enabled]) => enabled)
-    .map(([id]) => id)
-})
+const catalog = computed(() => userStore.profile?.noteTypes)
+const currentType = computed(() => catalog.value?.items.find(item => item.id === noteTypeRef.value))
+const typeSettings = computed(() => ({ path: '/settings', query: { section: 'types', type: noteTypeRef.value } }))
 const selectedIds = ref<Set<number>>(new Set())
 const showTrash = ref(false)
 const batchCollapsed = ref(false)
@@ -332,14 +329,14 @@ const importInput = ref<HTMLInputElement | null>(null)
 const exportMenuOpen = ref(false)
 const typeMenuOpen = ref(false)
 
-const currentTypeLabel = computed(
-  () => TYPE_OPTIONS.find((t) => t.value === noteTypeRef.value)?.label ?? TYPE_OPTIONS[3].label,
-)
+const currentTypeLabel = computed(() => currentType.value?.name ?? notes.current?.noteTypeName ?? '选择类型')
 
 function pickType(value: number) {
-  noteTypeRef.value = value
   typeMenuOpen.value = false
-  notes.markDirty()
+  if (noteTypeRef.value === value) return
+  noteTypeRef.value = value
+  edited()
+  void saveCurrent(false)
 }
 
 function pickImport() {
@@ -352,7 +349,7 @@ async function onImport(event: Event) {
   input.value = ''
   if (!files.length) return
   try {
-    const result = await noteApi.importFiles(files, notes.activeFolderId, noteTypeRef.value)
+    const result = await noteApi.importFiles(files, notes.activeFolderId, notes.current ? noteTypeRef.value : catalog.value?.defaultId)
     ElMessage.success(`导入完成：成功 ${result.success} 篇，失败 ${result.failed} 篇`)
     await Promise.all([notes.loadNotes(), notes.loadFolders()])
   } catch (error) {
@@ -782,7 +779,6 @@ const DIAGRAM_TYPES = [
   { value: 'timeline', label: '时间线' },
 ] as const
 
-const TYPE_OPTIONS = notes.NOTE_TYPES
 </script>
 
 <template>
@@ -818,7 +814,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
       </div>
 
       <div class="side__actions">
-        <button type="button" class="btn btn--primary" @click="createNote(notes.activeFolderId, 4)">
+        <button type="button" class="btn btn--primary" @click="createNote(notes.activeFolderId)">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13" /></svg>
           新建笔记
         </button>
@@ -957,16 +953,17 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
             <div v-if="typeMenuOpen" class="type-picker__backdrop" @click="typeMenuOpen = false"></div>
             <div v-if="typeMenuOpen" class="type-picker__menu">
               <button
-                v-for="t in TYPE_OPTIONS"
-                :key="t.value"
+                v-for="t in catalog?.items"
+                :key="t.id"
                 type="button"
                 class="type-picker__item"
-                :class="{ 'is-active': noteTypeRef === t.value }"
-                @click="pickType(t.value)"
+                :class="{ 'is-active': noteTypeRef === t.id }"
+                @click="pickType(t.id)"
               >
-                <span class="type-picker__item-label">{{ t.label }}</span>
-                <span class="type-picker__item-hint">{{ t.hint }}</span>
+                <span class="type-picker__item-label">{{ t.name }}</span>
+                <span v-if="t.id === catalog?.defaultId" class="type-picker__item-hint">默认</span>
               </button>
+              <RouterLink class="type-picker__item manage-types" :to="typeSettings">管理类型与插件 ›</RouterLink>
             </div>
           </div>
           <div class="work__save">
@@ -1087,7 +1084,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
             ref="aiPanelRef"
             class="work__ai"
             :note-id="notes.current.id"
-            :enabled-tools="enabledTools"
+            :note-type="currentType"
             :pending-save="notes.dirty || notes.saving"
             :testing-extension="testingExtension"
             :selection="notes.selection"
@@ -1110,7 +1107,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
           <p class="work__empty-emoji">✎</p>
           <h2>挑一篇笔记，或写点新的</h2>
           <p class="muted">左边选一篇继续写，或点「新建笔记」开启一页空白。</p>
-          <button type="button" class="btn btn--primary" @click="createNote(notes.activeFolderId, 4)">新建笔记</button>
+          <button type="button" class="btn btn--primary" @click="createNote(notes.activeFolderId)">新建笔记</button>
         </div>
       </div>
     </main>
@@ -1614,6 +1611,10 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
 }
 
 .type-picker__label {
+  max-width: 9em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   flex: 1;
   text-align: left;
 }
@@ -1640,6 +1641,8 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
   left: 0;
   z-index: 31;
   min-width: 220px;
+  max-height: min(60vh, 390px);
+  overflow-y: auto;
   padding: 4px;
   display: flex;
   flex-direction: column;
@@ -1651,8 +1654,9 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
 
 .type-picker__item {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  justify-content: space-between;
+  align-items: center;
+  overflow-wrap: anywhere;
   gap: 2px;
   padding: 8px 10px;
   border: 0;
@@ -1663,6 +1667,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
   cursor: pointer;
 }
 
+.manage-types { border-top: 1px solid var(--paper-line); font-size: 13px; position: sticky; bottom: 0; background: var(--paper-raised); }
 .type-picker__item:hover {
   background: var(--brand-soft);
 }

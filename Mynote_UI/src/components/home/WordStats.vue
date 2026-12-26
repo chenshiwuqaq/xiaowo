@@ -107,7 +107,7 @@ function fmt(n: number): string {
     <div v-if="props.typeDistribution && props.typeDistribution.length" class="types">
       <p class="types__title muted">笔记类型</p>
       <div v-for="t in props.typeDistribution" :key="t.noteType" class="types__row">
-        <span class="types__name">{{ t.name }}</span>
+        <span class="types__name" :title="t.name">{{ t.name }}</span>
         <span class="types__bar"><i :style="{ width: barWidth(t.count) }"></i></span>
         <span class="types__num metric">{{ t.count }}</span>
       </div>
@@ -234,6 +234,8 @@ function fmt(n: number): string {
 }
 
 .types {
+  max-height: 190px;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 6px;

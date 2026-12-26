@@ -30,7 +30,22 @@ export interface Growth {
   dailyLimit: number
 }
 
+export type WritingMode = 'general' | 'research' | 'creation' | 'life'
+export interface NoteType {
+  id: number
+  name: string
+  mode: WritingMode
+  plugins: string[]
+  allExtensions: boolean
+}
+export interface NoteTypes {
+  defaultId: number
+  items: NoteType[]
+}
+export type NoteTypeEdit = Pick<NoteType, 'name' | 'mode' | 'plugins'> & { makeDefault: boolean }
+
 export interface UserProfile {
+  noteTypes: NoteTypes
   id: number
   account: string
   username: string

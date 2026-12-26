@@ -20,6 +20,7 @@ import type {
   AiMessage,
   AiSession,
   AiTool,
+  NoteType,
   AiToolRunResult,
   AiToolTextData,
   KnowledgeResult,
@@ -37,7 +38,7 @@ const props = defineProps<{
   quickOpen: boolean
   reviewing: boolean
   testingExtension?: number
-  enabledTools: string[]
+  noteType?: NoteType
   selection: string
   configured: boolean
   model?: string | null
@@ -84,9 +85,11 @@ type TabKey = 'tools' | 'plugins' | 'chat'
 const activeTab = ref<TabKey>(props.testingExtension ? 'plugins' : 'tools')
 const extension = (tool: AiTool) => tool.id.startsWith('ext:')
 const testing = (tool: AiTool) => tool.id.startsWith('ext:' + props.testingExtension + ':')
-const showAllPlugins=ref(false)
+const showAllPlugins = ref(false)
+const selectedForType = (tool: AiTool) => props.noteType?.plugins.includes(tool.id)
+  || (props.noteType?.allExtensions && extension(tool))
 const visibleTools = computed(() => tools.value
-  .filter(t => extension(t) || props.enabledTools.includes(t.id) || showAllPlugins.value && t.id.startsWith("user:"))
+  .filter(t => selectedForType(t) || testing(t) || showAllPlugins.value)
   .sort((a, b) => Number(testing(b)) - Number(testing(a))))
 const toolsError = ref('')
 let generation = 0
@@ -261,7 +264,8 @@ async function loadTools() {
   }
 }
 
-const agentTools = computed(() => visibleTools.value.filter(t => t.agentCallable))
+// 临时浏览全部工具不扩大委托助手的调用范围。
+const agentTools = computed(() => tools.value.filter(t => t.agentCallable && selectedForType(t)))
 const selectedTools = ref<string[]>([])
 watch(agentTools, available => {
   selectedTools.value = available.slice(0, 40).map(tool => tool.id)
@@ -287,7 +291,12 @@ async function resumeAgent() {
 }
 const pendingTool = computed(() => agentTools.value.find(tool =>
   tool.id === answer.value?.pending?.toolId && tool.outbound && selectedTools.value.includes(tool.id)))
-watch(() => props.noteId, invalidateResults)
+watch(() => [props.noteId, props.noteType?.id, props.noteType?.plugins.join('|')].join('/'), () => {
+  showAllPlugins.value = false
+  inputMemory = {}
+  toolResults.value = {}
+  invalidateResults()
+})
 
 function previewSuggestion() {
   const pending = answer.value?.pending
@@ -655,9 +664,15 @@ defineExpose({ setQuestion, quickAction })
               <button v-else-if="answer.text" class="btn btn--sm" @click="emit('insert', answer.text)">插入正文</button>
             </div>
           </section>
-          <button v-if="tools.some(t=>t.id.startsWith('user:')&&!props.enabledTools.includes(t.id))" class="btn btn--sm" @click="showAllPlugins=!showAllPlugins">{{showAllPlugins?'只看常用插件':'显示全部已启用插件'}}</button>
-          <p v-if="!visibleTools.length" class="muted">
-            这里还没有常用插件。可在「个人设置 → 书写习惯」勾选提示词和快捷工作流，或前往<RouterLink to="/market">插件市场</RouterLink>安装插件。
+          <div class="ai__section-head">
+            <RouterLink :to="{path: '/settings', query: {section: 'types', type: noteType?.id}}">
+              配置「{{ noteType?.name ?? '当前类型' }}」插件
+            </RouterLink>
+            <button v-if="tools.some(t => !selectedForType(t) && !testing(t))" type="button" class="btn btn--sm"
+              @click="showAllPlugins = !showAllPlugins">{{ showAllPlugins ? '只看当前类型' : '临时查看全部' }}</button>
+          </div>
+          <p v-if="!visibleTools.length && !toolsError" class="muted">
+            此类型还没有可用插件。可以按类型选择插件，或前往<RouterLink to="/market">插件市场</RouterLink>安装。
           </p>
           <div v-for="tool in visibleTools" :id="'ai-tool-' + tool.id" :key="tool.id" class="ai__section">
             <div class="ai__section-head">

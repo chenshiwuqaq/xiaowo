@@ -2,12 +2,8 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { aiPreferences, notifyPreferences } from '@/utils/aiPreferences'
 import { useRouter } from 'vue-router'
-import { aiToolApi } from '@/api'
 import { getCode } from '@/api/http'
-import type { AiTool } from '@/api/types'
 import { useUserStore } from '@/stores/user'
-import { NOTE_TYPES, parseAiFeatureMap, serializeAiFeatureMap, type NoteTypeFeatureFlags } from '@/stores/notes'
-
 const userStore = useUserStore()
 const router = useRouter()
 
@@ -39,9 +35,7 @@ const weatherCity = ref('')
 const dailyGoal = ref<number | string>(2000)
 const fontSize = ref(16)
 const saving = ref(false)
-const featureMap = ref<Record<number, NoteTypeFeatureFlags>>(parseAiFeatureMap(null))
 const companion = ref(aiPreferences())
-const plugins = ref<AiTool[]>([])
 
 function fillFromProfile() {
   const p = userStore.profile
@@ -50,7 +44,6 @@ function fillFromProfile() {
   dailyGoal.value = typeof p.dailyGoal === 'number' ? p.dailyGoal : 2000
   fontSize.value = typeof p.fontSize === 'number' ? clampFont(p.fontSize) : 16
   companion.value = aiPreferences(p.aiFeatureMap)
-  featureMap.value = parseAiFeatureMap(p.aiFeatureMap)
 }
 
 function clampFont(v: number): number {
@@ -58,24 +51,10 @@ function clampFont(v: number): number {
   return Math.min(24, Math.max(12, Math.round(v)))
 }
 
-function setFeature(type: number, key: string, checked: boolean) {
-  const flags = featureMap.value[type]
-  if (flags) flags[key] = checked
-}
-
-async function loadPlugins() {
-  try {
-    plugins.value = (await aiToolApi.list()).filter(tool => !tool.id.startsWith('ext:'))
-  } catch {
-    plugins.value = []
-  }
-}
-
 watch(() => userStore.profile, fillFromProfile)
 
 onMounted(() => {
   fillFromProfile()
-  void loadPlugins()
   if (!userStore.profile) {
     userStore.fetchProfile().catch((error: unknown) => say('err', '资料加载失败：' + explain(error)))
   }
@@ -110,7 +89,6 @@ async function save() {
       fontSize: font,
       aiToolbar: companion.value.toolbar,
       aiAutomatic: companion.value.automatic,
-      aiFeatureMap: serializeAiFeatureMap(featureMap.value),
     })
     notifyPreferences()
     say('ok', '书写习惯已保存')
@@ -162,33 +140,11 @@ async function save() {
       </div>
 
       <div class="field-row">
-        <span class="field-row__label">AI 助手插件</span>
-        <div class="feature-grid">
-          <div v-for="t in NOTE_TYPES" :key="t.value" class="feature-row">
-            <span class="feature-type">{{ t.label }}</span>
-            <div class="feature-checks">
-              <label v-for="p in plugins" :key="p.id" class="feature-check">
-                <input
-                  type="checkbox"
-                  :checked="featureMap[t.value]?.[p.id] ?? false"
-                  @change="setFeature(t.value, p.id, ($event.target as HTMLInputElement).checked)"
-                />
-                {{ p.name }}
-              </label>
-              <span v-if="!plugins.length" class="muted tiny">还没有可用插件，去「插件市场 → 开发者中心 → 我的插件」里新增。</span>
-            </div>
-          </div>
-        </div>
+        <span class="field-row__label">笔记类型与插件</span>
         <div class="plugin-actions">
-          <button
-            type="button"
-            class="btn btn--sm"
-            @click="router.push({ path: '/market', query: { panel: 'developer' } })"
-          >
-            管理我的插件
-          </button>
-          <button class="btn btn--sm" type="button" @click="router.push({path:'/market',query:{panel:'connections'}})">服务连接</button>
-          <span class="field-row__hint muted">勾选后，该类型笔记的 AI 助手侧边栏会显示对应插件。用户插件在「插件市场 → 开发者中心 → 我的插件」里新增，然后在这里按类型开启。</span>
+          <RouterLink class="btn btn--sm" to="/settings?section=types">按类型选择插件</RouterLink>
+          <button class="btn btn--sm" type="button" @click="router.push('/market?panel=developer')">管理我的插件</button>
+          <button class="btn btn--sm" type="button" @click="router.push('/market?panel=connections')">服务连接</button>
         </div>
       </div>
     </div>
@@ -287,34 +243,6 @@ input[type='range'] {
   padding: var(--sp-3);
   line-height: 1.8;
   font-family: var(--font-serif);
-}
-
-.feature-grid {
-  display: grid;
-  gap: var(--sp-2);
-  padding: var(--sp-3);
-  border: 1px solid var(--paper-line);
-  border-radius: var(--r-md);
-  background: var(--paper-surface);
-}
-
-.feature-row {
-  display: grid;
-  grid-template-columns: 64px 1fr;
-  align-items: start;
-  gap: var(--sp-2);
-}
-
-.feature-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--sp-2) var(--sp-3);
-}
-
-.feature-type {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink-2);
 }
 
 .feature-check {

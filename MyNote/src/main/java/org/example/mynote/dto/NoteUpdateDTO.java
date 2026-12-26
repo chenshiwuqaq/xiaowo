@@ -39,11 +39,9 @@ public class NoteUpdateDTO implements Serializable {
     @Min(value = 0, message = "目录 id 不能为负数")
     private Long folderId;
 
-    /**
-     * 笔记类型，null 表示不修改
-     */
-    @Min(value = 1, message = "笔记类型取 1-4")
-    @Max(value = 4, message = "笔记类型取 1-4")
+    /** 当前账户的笔记类型编号。 */
+    @Min(1)
+    @Max(255)
     private Integer noteType;
 
     /**

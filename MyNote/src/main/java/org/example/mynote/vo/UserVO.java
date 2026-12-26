@@ -89,6 +89,8 @@ public class UserVO {
      */
     private String aiFeatureMap;
 
+    private NoteTypes noteTypes;
+
     /**
      * 注册时间
      */

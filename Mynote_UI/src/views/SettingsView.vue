@@ -6,11 +6,12 @@ import { useUserStore } from '@/stores/user'
 import ProfileSection from '@/components/settings/ProfileSection.vue'
 import PasswordSection from '@/components/settings/PasswordSection.vue'
 import AppearanceSection from '@/components/settings/AppearanceSection.vue'
+import NoteTypesSection from '@/components/settings/NoteTypesSection.vue'
 import WritingSection from '@/components/settings/WritingSection.vue'
 import AiModelSection from '@/components/settings/AiModelSection.vue'
 import Mascot from '@/components/Mascot.vue'
 
-type SectionKey = 'growth' | 'profile' | 'password' | 'appearance' | 'writing' | 'ai'
+type SectionKey = 'types' | 'growth' | 'profile' | 'password' | 'appearance' | 'writing' | 'ai'
 
 const userStore = useUserStore()
 
@@ -20,6 +21,7 @@ const sections: { key: SectionKey; title: string; desc: string }[] = [
   { key: 'growth', title: '成长与头衔', desc: '等级、经验与头衔佩戴' },
   { key: 'password', title: '安全', desc: '修改登录密码' },
   { key: 'appearance', title: '外观主题', desc: '主色、编辑区与陪伴小兽' },
+  { key: 'types', title: '笔记类型', desc: '自定义类型、默认类型与插件' },
   { key: 'writing', title: '书写习惯', desc: '天气城市、字数目标与正文字号' },
   { key: 'ai', title: 'AI 模型', desc: '服务商、密钥与连通测试' },
 ]
@@ -86,6 +88,10 @@ onMounted(() => {
               <path d="M12 3.5c3.8 3.9 6.2 6.9 6.2 9.8a6.2 6.2 0 1 1-12.4 0c0-2.9 2.4-5.9 6.2-9.8Z" />
               <circle cx="12" cy="14.6" r="2.1" />
             </template>
+            <template v-else-if="item.key === 'types'">
+              <rect x="4" y="3" width="16" height="18" rx="3" />
+              <path d="M9 3v18M12 8h5m-5 4h3" />
+            </template>
             <template v-else-if="item.key === 'writing'">
               <path d="M4.5 19.5l1-4L16 5a2.2 2.2 0 0 1 3.1 3.1L8.5 18.5l-4 1Z" />
               <path d="M14.5 6.5l3 3" />
@@ -108,6 +114,7 @@ onMounted(() => {
           <GrowthSection v-else-if="active === 'growth'" />
           <PasswordSection v-else-if="active === 'password'" />
           <AppearanceSection v-else-if="active === 'appearance'" />
+          <NoteTypesSection v-else-if="active === 'types'" />
           <WritingSection v-else-if="active === 'writing'" />
           <AiModelSection v-else-if="active === 'ai'" />
         </div>

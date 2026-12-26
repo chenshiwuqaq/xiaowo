@@ -38,11 +38,9 @@ public class NoteSaveDTO implements Serializable {
     @Min(value = 0, message = "目录 id 不能为负数")
     private Long folderId;
 
-    /**
-     * 笔记类型：1 科研，2 生活，3 小说，4 随笔；不传默认随笔
-     */
-    @Min(value = 1, message = "笔记类型取 1-4")
-    @Max(value = 4, message = "笔记类型取 1-4")
+    /** 当前账户的笔记类型编号。 */
+    @Min(1)
+    @Max(255)
     private Integer noteType;
 
     /**

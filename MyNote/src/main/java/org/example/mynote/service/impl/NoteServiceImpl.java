@@ -24,6 +24,8 @@ import org.example.mynote.entity.NoteTagDO;
 import org.example.mynote.entity.TagDO;
 import org.example.mynote.entity.WritingLogDO;
 import org.example.mynote.service.NoteService;
+import org.example.mynote.service.NoteTypeService;
+import org.example.mynote.vo.NoteTypes;
 import org.example.mynote.service.GrowthService;
 import org.example.mynote.vo.GrowthVO;
 import org.example.mynote.util.WordCountUtil;
@@ -142,6 +144,7 @@ public class NoteServiceImpl implements NoteService {
     private final WritingLogDAO writingLogDAO;
 
     private final GrowthService growth;
+    private final NoteTypeService types;
 
     private final NoteHistoryDAO noteHistoryDAO;
 
@@ -151,7 +154,9 @@ public class NoteServiceImpl implements NoteService {
 
     public NoteServiceImpl(NoteDAO noteDAO, FolderDAO folderDAO, TagDAO tagDAO, NoteTagDAO noteTagDAO,
                            WritingLogDAO writingLogDAO, NoteHistoryDAO noteHistoryDAO,
-                           NoteReferenceDAO noteReferenceDAO, AppProperties appProperties, GrowthService growth) {
+                           NoteReferenceDAO noteReferenceDAO, AppProperties appProperties, GrowthService growth,
+                           NoteTypeService types) {
+        this.types = types;
         this.growth = growth;
         this.noteDAO = noteDAO;
         this.folderDAO = folderDAO;
@@ -186,11 +191,12 @@ public class NoteServiceImpl implements NoteService {
                     .map(NoteTagDO::getNoteId).collect(Collectors.toSet());
             briefs = briefs.stream().filter(b -> noteIds.contains(b.getId())).collect(Collectors.toList());
         }
+        NoteTypes catalog = types.forUser(userId);
         Map<Long, TagDO> tagMap = loadTagMap(userId);
         List<NoteVO> result = new ArrayList<>(briefs.size());
         for (NoteDAO.NoteBrief brief : briefs) {
             NoteVO vo = new NoteVO();
-            fillFromBrief(vo, brief);
+            fillFromBrief(vo, brief, catalog);
             attachTags(vo, tagMap);
             result.add(vo);
         }
@@ -200,11 +206,12 @@ public class NoteServiceImpl implements NoteService {
     @Override
     public List<NoteVO> trash() {
         Long userId = UserContext.require();
+        NoteTypes catalog = types.forUser(userId);
         Map<Long, TagDO> tagMap = loadTagMap(userId);
         List<NoteVO> result = new ArrayList<>();
         for (NoteDAO.NoteBrief brief : noteDAO.findTrash(userId)) {
             NoteVO vo = new NoteVO();
-            fillFromBrief(vo, brief);
+            fillFromBrief(vo, brief, catalog);
             attachTags(vo, tagMap);
             result.add(vo);
         }
@@ -234,7 +241,8 @@ public class NoteServiceImpl implements NoteService {
         note.setContent(content);
         note.setSummary(WordCountUtil.summarize(content, SUMMARY_LENGTH));
         note.setWordCount(WordCountUtil.count(content));
-        note.setNoteType(dto.getNoteType() == null ? Constants.NOTE_TYPE_ESSAY : dto.getNoteType());
+        var catalog = types.forUser(userId);
+        note.setNoteType(dto.getNoteType() == null ? catalog.defaultId() : catalog.require(dto.getNoteType()).id());
         note.setTop(false);
         note.setDeleted(false);
         note.setCreateTime(now);
@@ -274,8 +282,8 @@ public class NoteServiceImpl implements NoteService {
         if (dto.getFolderId() != null) {
             note.setFolderId(resolveFolderId(dto.getFolderId(), userId));
         }
-        if (dto.getNoteType() != null) {
-            note.setNoteType(dto.getNoteType());
+        if (dto.getNoteType() != null && !dto.getNoteType().equals(note.getNoteType())) {
+            note.setNoteType(types.forUser(userId).require(dto.getNoteType()).id());
         }
         note.setUpdateTime(LocalDateTime.now());
         noteDAO.save(note);
@@ -427,6 +435,8 @@ public class NoteServiceImpl implements NoteService {
             throw new BizException("请先选择要导入的文件");
         }
         Long targetFolder = resolveFolderId(folderId, userId);
+        var catalog = types.forUser(userId);
+        noteType = noteType == null ? catalog.defaultId() : catalog.require(noteType).id();
         Set<String> allowedExt = allowedDocExt();
         ImportResultVO result = new ImportResultVO();
         for (MultipartFile file : files) {
@@ -514,7 +524,7 @@ public class NoteServiceImpl implements NoteService {
         note.setContent(text);
         note.setSummary(WordCountUtil.summarize(text, SUMMARY_LENGTH));
         note.setWordCount(WordCountUtil.count(text));
-        note.setNoteType(noteType == null ? Constants.NOTE_TYPE_ESSAY : noteType);
+        note.setNoteType(noteType);
         note.setTop(false);
         note.setDeleted(false);
         note.setCreateTime(now);
@@ -730,13 +740,13 @@ public class NoteServiceImpl implements NoteService {
         return StringUtils.hasText(inferred) ? inferred : UNTITLED_TITLE;
     }
 
-    private void fillFromBrief(NoteVO vo, NoteDAO.NoteBrief brief) {
+    private void fillFromBrief(NoteVO vo, NoteDAO.NoteBrief brief, NoteTypes catalog) {
         vo.setId(brief.getId());
         vo.setTitle(brief.getTitle());
         vo.setSummary(brief.getSummary());
         vo.setFolderId(brief.getFolderId());
         vo.setNoteType(brief.getNoteType());
-        vo.setNoteTypeName(noteTypeName(brief.getNoteType()));
+        vo.setNoteTypeName(catalog.resolve(brief.getNoteType()).name());
         vo.setWordCount(brief.getWordCount());
         vo.setTop(brief.getTop());
         vo.setCreateTime(brief.getCreateTime());
@@ -750,7 +760,7 @@ public class NoteServiceImpl implements NoteService {
         vo.setSummary(note.getSummary());
         vo.setFolderId(note.getFolderId());
         vo.setNoteType(note.getNoteType());
-        vo.setNoteTypeName(noteTypeName(note.getNoteType()));
+        vo.setNoteTypeName(types.forUser(note.getUserId()).resolve(note.getNoteType()).name());
         vo.setWordCount(note.getWordCount());
         vo.setTop(note.getTop());
         vo.setCreateTime(note.getCreateTime());
@@ -758,22 +768,6 @@ public class NoteServiceImpl implements NoteService {
         vo.setContent(note.getContent());
         attachTags(vo, tagMap);
         return vo;
-    }
-
-    /**
-     * 类型中文名由服务端统一翻译，避免前后端各存一份映射表漂移。
-     */
-    private String noteTypeName(Integer noteType) {
-        if (noteType == null) {
-            return null;
-        }
-        return switch (noteType) {
-            case Constants.NOTE_TYPE_RESEARCH -> "科研";
-            case Constants.NOTE_TYPE_LIFE -> "生活";
-            case Constants.NOTE_TYPE_FICTION -> "小说";
-            case Constants.NOTE_TYPE_ESSAY -> "随笔";
-            default -> "随笔";
-        };
     }
 
     private String normalizeFormat(String format) {

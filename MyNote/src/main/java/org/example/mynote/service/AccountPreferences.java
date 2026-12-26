@@ -7,6 +7,11 @@ import lombok.RequiredArgsConstructor;
 import org.example.mynote.entity.UserDO;
 import org.springframework.stereotype.Component;
 
+import org.example.mynote.vo.NoteTypes;
+import org.example.mynote.common.BizException;
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -16,6 +21,7 @@ import java.util.Set;
 @Component
 @RequiredArgsConstructor
 public class AccountPreferences {
+    private static final String TYPES = "noteTypesV1";
     static final String GROWTH = "writingGrowthV1";
     static final String EDITOR_FONT = "editorFont";
     public static final Set<String> EDITOR_FONTS = Set.of("sans", "serif", "kai", "round", "mono");
@@ -36,8 +42,48 @@ public class AccountPreferences {
         if (value == null) return null;
         var flags = read(value);
         flags.remove(GROWTH);
+        flags.remove(TYPES);
         flags.remove(EDITOR_FONT);
         return flags.toString();
+    }
+
+    public NoteTypes noteTypes(String value) {
+        var root = read(value);
+        if (root.has(TYPES)) {
+            try {
+                return json.treeToValue(root.get(TYPES), NoteTypes.class);
+            } catch (JsonProcessingException e) {
+                throw new BizException("无法读取笔记类型");
+            }
+        }
+        return new NoteTypes(4, List.of(
+                legacy(root, 1, "科研", "research", "references"),
+                legacy(root, 2, "生活", "life", "knowledge"),
+                legacy(root, 3, "小说", "creation", "knowledge"),
+                legacy(root, 4, "随笔", "general", null)));
+    }
+
+    // 旧版扩展对四种类型都可见。用户首次保存该类型时才转为明确的插件清单。
+    private NoteTypes.Entry legacy(ObjectNode root, int id, String name, String mode, String initial) {
+        var plugins = new LinkedHashSet<String>();
+        if (initial != null) plugins.add(initial);
+        root.path(Integer.toString(id)).fields().forEachRemaining(entry -> {
+            if (!entry.getValue().isBoolean()) return;
+            if (entry.getValue().booleanValue()) plugins.add(entry.getKey());
+            else plugins.remove(entry.getKey());
+        });
+        return new NoteTypes.Entry(id, name, mode, List.copyOf(plugins), true);
+    }
+
+    public void saveNoteTypes(UserDO user, NoteTypes types) {
+        var root = read(user.getAiFeatureMap());
+        root.set(TYPES, json.valueToTree(types));
+        String value = root.toString();
+        // TEXT 最大 65535 字节，为其他偏好和成长记录保留空间。
+        if (value.getBytes(StandardCharsets.UTF_8).length > 60000) {
+            throw new BizException("类型配置过大，请减少所选插件");
+        }
+        user.setAiFeatureMap(value);
     }
 
     /** 读取编辑区字体标识；库里的旧值或损坏值按未设置处理。 */

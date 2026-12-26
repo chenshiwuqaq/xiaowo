@@ -27,6 +27,8 @@ import type {
   NoteDetail,
   NoteHistoryItem,
   NoteItem,
+  NoteTypes,
+  NoteTypeEdit,
   PageResult,
   ProviderPreset,
   ReferenceResult,
@@ -51,6 +53,9 @@ export const authApi = {
 
 /** 资料与设置接口 */
 export const userApi = {
+  saveNoteType: (id: number | undefined, data: NoteTypeEdit) => id === undefined
+    ? post<NoteTypes>('/user/note-types', data)
+    : put<NoteTypes>(`/user/note-types/${id}`, data),
   growth: () => get<Growth>('/user/growth'),
   checkIn: () => post<Growth>('/user/growth/check-in'),
   equip: (rank: number, title?: string) => put<Growth>('/user/growth/title', { rank, title }),
@@ -141,11 +146,11 @@ export const noteApi = {
   history: (id: number) => get<NoteHistoryItem[]>(`/note/${id}/history`),
   restoreHistory: (historyId: number) => put<NoteDetail>(`/note/history/${historyId}/restore`),
   /** 导入 md/txt，可多文件 */
-  importFiles: (files: File[], folderId: number, noteType: number) => {
+  importFiles: (files: File[], folderId: number, noteType?: number) => {
     const form = new FormData()
     files.forEach((file) => form.append('files', file))
     form.append('folderId', String(folderId))
-    form.append('noteType', String(noteType))
+    if (noteType != null) form.append('noteType', String(noteType))
     return post<ImportResult>('/note/import', form, {
       headers: { 'Content-Type': 'multipart/form-data' },
       timeout: 120000,

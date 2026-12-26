@@ -130,7 +130,7 @@ public interface NoteService {
      *
      * @param files    上传文件数组
      * @param folderId 目标目录，可空（未分类）
-     * @param noteType 笔记类型，可空（默认随笔）
+     * @param noteType 笔记类型，可空（默认使用账户设置）
      * @return 导入结果统计
      */
     ImportResultVO importNotes(MultipartFile[] files, Long folderId, Integer noteType);

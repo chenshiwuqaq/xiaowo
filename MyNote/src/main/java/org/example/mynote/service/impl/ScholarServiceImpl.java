@@ -129,7 +129,7 @@ public class ScholarServiceImpl implements ScholarService {
         String content = WordCountUtil.stripMarkdown(note.getContent());
         List<String> keywords = pickKeywords(content, note.getTitle());
         ReferenceResultVO result = new ReferenceResultVO();
-        result.setMode(contextBuilder.modeOf(note.getNoteType()));
+        result.setMode(contextBuilder.typeOf(note).mode());
         result.setKeywords(keywords);
 
         Map<Long, ReferenceVO> merged = new java.util.LinkedHashMap<>();

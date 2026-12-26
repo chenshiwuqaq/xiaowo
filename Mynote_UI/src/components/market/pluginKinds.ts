@@ -34,7 +34,7 @@ export const PLUGIN_KINDS: PluginKindInfo[] = [
       { term: 'systemPrompt', text: '给模型的角色、规则和约束' },
       { term: 'userTemplate', text: '交给模型的任务，可用 {{note}} 处理后的笔记上下文（长文可能截断）、{{selection}} 选区、{{siblings}} 同目录摘要、{{title}} 标题' },
       { term: 'insertable', text: '是否允许把结果一键插入正文' },
-      { term: '启用', text: '保存后到「书写习惯」按笔记类型开启，再在笔记的 AI 助手 → 插件里运行；需要先在个人设置配置模型' },
+      { term: '启用', text: '保存后到「个人设置 → 笔记类型」按笔记类型开启，再在笔记的 AI 助手 → 插件里运行；需要先在个人设置配置模型' },
     ],
     examples: [
       {
@@ -53,7 +53,7 @@ export const PLUGIN_KINDS: PluginKindInfo[] = [
           'systemPrompt：给模型的角色和规则，决定这个插件做什么、不做什么。',
           'userTemplate：每次运行交给模型的任务；{{selection}} 会被替换成当前选区，{{note}}、{{siblings}}、{{title}} 同理。',
           'insertable：为 true 时，助手结果旁会出现「插入正文」按钮。',
-          '保存后到「书写习惯」为对应笔记类型开启，再在笔记的 AI 助手 → 插件里运行。',
+          '保存后到「个人设置 → 笔记类型」为对应笔记类型开启，再在笔记的 AI 助手 → 插件里运行。',
         ],
       },
     ],

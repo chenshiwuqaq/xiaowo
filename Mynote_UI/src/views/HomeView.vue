@@ -74,7 +74,6 @@ function noteSummary(item: NoteItem): string {
   return item.summary?.trim() || '（这篇还没有摘要）'
 }
 
-const NOTE_TYPE_COLOR: Record<number, string> = { 1: '科研', 2: '生活', 3: '小说', 4: '随笔' }
 </script>
 
 <template>
@@ -136,7 +135,7 @@ const NOTE_TYPE_COLOR: Record<number, string> = { 1: '科研', 2: '生活', 3: '
                 <span class="note__summary muted">{{ noteSummary(item) }}</span>
               </span>
               <span class="note__meta">
-                <span class="chip">{{ NOTE_TYPE_COLOR[item.noteType] ?? item.noteTypeName ?? '笔记' }}</span>
+                <span class="chip">{{ item.noteTypeName ?? '笔记' }}</span>
                 <span class="muted note__time">{{ noteTime(item) }}</span>
               </span>
             </button>
@@ -157,7 +156,7 @@ const NOTE_TYPE_COLOR: Record<number, string> = { 1: '科研', 2: '生活', 3: '
                 <span class="note__summary muted">{{ noteSummary(item) }}</span>
               </span>
               <span class="note__meta">
-                <span class="chip">{{ NOTE_TYPE_COLOR[item.noteType] ?? item.noteTypeName ?? '笔记' }}</span>
+                <span class="chip">{{ item.noteTypeName ?? '笔记' }}</span>
                 <span class="muted note__time">{{ noteTime(item) }}</span>
               </span>
             </button>
@@ -347,6 +346,13 @@ const NOTE_TYPE_COLOR: Record<number, string> = { 1: '科研', 2: '生活', 3: '
   align-items: flex-end;
   gap: 4px;
   flex: none;
+}
+
+.note__meta .chip {
+  display: block;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .note__time {
