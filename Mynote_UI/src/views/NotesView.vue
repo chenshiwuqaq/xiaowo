@@ -40,7 +40,6 @@ const testingExtension = /^\d+$/.test(String(route.query.extension)) ? Number(ro
 const aiOpen = ref(!!testingExtension)
 const tagInput = ref('')
 
-const fontSize = computed(() => userStore.profile?.fontSize ?? 16)
 const catalog = computed(() => userStore.profile?.noteTypes)
 const currentType = computed(() => catalog.value?.items.find(item => item.id === noteTypeRef.value))
 const typeSettings = computed(() => ({ path: '/settings', query: { section: 'types', type: noteTypeRef.value } }))
@@ -1014,7 +1013,6 @@ const DIAGRAM_TYPES = [
               @edited="edited"
               @action="quickAction"
               v-model="editorContent"
-              :font-size="fontSize"
               @selection="notes.setSelection"
               @save="saveCurrent"
             />

@@ -24,7 +24,9 @@ public class AccountPreferences {
     private static final String TYPES = "noteTypesV1";
     static final String GROWTH = "writingGrowthV1";
     static final String EDITOR_FONT = "editorFont";
-    public static final Set<String> EDITOR_FONTS = Set.of("sans", "serif", "kai", "round", "mono");
+    public static final Set<String> EDITOR_FONTS = Set.of(
+            "sans", "serif", "kai", "round", "mono", "mashan", "xiaowei", "kuaile",
+            "fangsong", "deng", "hei", "lishu", "xingkai", "zhongsong", "xinwei", "georgia");
     private final ObjectMapper json;
 
     public ObjectNode read(String value) {

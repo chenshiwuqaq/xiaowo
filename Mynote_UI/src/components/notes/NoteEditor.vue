@@ -12,6 +12,7 @@
 import Vditor from 'vditor'
 // Vditor v4 的 UMD 包不会自动注入样式，必须手动引入，否则工具栏/下拉菜单会无样式堆叠
 import 'vditor/dist/index.css'
+import '@/styles/editorFonts.css'
 import WritingCompanion from './WritingCompanion.vue'
 import { editorRange, insertPlain, markdownOffset, surface } from './editorPosition'
 import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
@@ -30,13 +31,11 @@ const props = withDefaults(
     configured: boolean
     mode?: EditorMode
     placeholder?: string
-    fontSize?: number
     disabled?: boolean
   }>(),
   {
     mode: 'ir',
     placeholder: '从这里开始写。支持 Markdown，也可以直接切换所见即所得。',
-    fontSize: 16,
     disabled: false,
   },
 )
@@ -176,7 +175,6 @@ function buildOptions(): any {
       lastValue = editor.getValue()
       readyEditor.value = editor
       if (props.disabled) editor.disabled()
-      applyFontScale()
       emit('ready')
     },
     input: (value: string) => {
@@ -206,18 +204,6 @@ onMounted(() => {
   holder.value.id = editorId
   vditorRef = new Vditor(editorId, buildOptions())
 })
-
-/** 正文字号：Vditor 内部类名较多，直接改它的编辑区 font-size */
-function applyFontScale() {
-  const root = document.getElementById(editorId)
-  if (!root) return
-  root.querySelectorAll('.vditor-ir pre.vditor-reset, .vditor-wysiwyg pre.vditor-reset, .vditor-sv textarea').forEach(
-    (el) => {
-      ;(el as HTMLElement).style.fontSize = `${props.fontSize}px`
-      ;(el as HTMLElement).style.lineHeight = '1.85'
-    },
-  )
-}
 
 let selectionRange: Range | null = null
 
@@ -268,11 +254,8 @@ watch(
     instance.setValue(value ?? '')
     lastValue = instance.getValue()
     syncing = false
-    applyFontScale()
   },
 )
-
-watch(() => props.fontSize, applyFontScale)
 
 watch(
   () => theme.mode,
@@ -361,25 +344,24 @@ onBeforeUnmount(() => {
   background: transparent;
 }
 
-/* Vditor 会按 preview.maxWidth 给 pre.vditor-reset 动态加两侧 padding 做居中，这里用 !important 覆盖让正文铺满宽度 */
+/* 三种编辑模式和分屏预览共用字号，切换模式后新建的节点也能立即生效。 */
 .editor-host :deep(.vditor-ir pre.vditor-reset),
-.editor-host :deep(.vditor-wysiwyg pre.vditor-reset) {
-  padding: var(--sp-4) var(--sp-3) !important;
-  color: var(--ink);
-  font-family: var(--editor-font-family, var(--font-sans));
-  /* Vditor 默认给正文区铺不透明底色，会盖住编辑区纸面与自定义背景图 */
-  background-color: transparent !important;
-}
-
+.editor-host :deep(.vditor-wysiwyg pre.vditor-reset),
 .editor-host :deep(.vditor-sv),
-.editor-host :deep(.vditor-sv textarea) {
+.editor-host :deep(.vditor-sv .vditor-reset),
+.editor-host :deep(.vditor-sv textarea),
+.editor-host :deep(.vditor-preview .vditor-reset) {
   color: var(--ink);
-  font-family: var(--editor-font-family, var(--font-sans));
+  font-family: var(--editor-font-family);
+  font-size: var(--editor-font-size);
+  line-height: 1.85;
   background-color: transparent !important;
 }
 
+.editor-host :deep(.vditor-ir pre.vditor-reset),
+.editor-host :deep(.vditor-wysiwyg pre.vditor-reset),
 .editor-host :deep(.vditor-sv) {
-  padding: var(--sp-4) var(--sp-3);
+  padding: var(--sp-4) var(--sp-3) !important;
 }
 
 .editor-host :deep(.vditor-sv .vditor-outline),

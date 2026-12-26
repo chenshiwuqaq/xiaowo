@@ -40,7 +40,7 @@ public class SettingsDTO {
     private String noteBg;
 
     /**
-     * 笔记编辑区字体标识：sans / serif / kai / round / mono，可空（不提交时保持原值）
+     * 笔记编辑区字体标识：可空（不提交时保持原值）
      */
     @Size(max = 20, message = "字体标识长度不能超过20个字符")
     private String editorFont;

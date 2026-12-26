@@ -3,6 +3,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { aiPreferences, notifyPreferences } from '@/utils/aiPreferences'
 import { useRouter } from 'vue-router'
 import { getCode } from '@/api/http'
+import EditorTypography from './EditorTypography.vue'
+import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
 const userStore = useUserStore()
 const router = useRouter()
@@ -33,7 +35,7 @@ function explain(error: unknown): string {
 
 const weatherCity = ref('')
 const dailyGoal = ref<number | string>(2000)
-const fontSize = ref(16)
+const theme = useThemeStore()
 const saving = ref(false)
 const companion = ref(aiPreferences())
 
@@ -42,13 +44,7 @@ function fillFromProfile() {
   if (!p) return
   weatherCity.value = p.weatherCity ?? ''
   dailyGoal.value = typeof p.dailyGoal === 'number' ? p.dailyGoal : 2000
-  fontSize.value = typeof p.fontSize === 'number' ? clampFont(p.fontSize) : 16
   companion.value = aiPreferences(p.aiFeatureMap)
-}
-
-function clampFont(v: number): number {
-  if (!Number.isFinite(v)) return 16
-  return Math.min(24, Math.max(12, Math.round(v)))
 }
 
 watch(() => userStore.profile, fillFromProfile)
@@ -59,15 +55,6 @@ onMounted(() => {
     userStore.fetchProfile().catch((error: unknown) => say('err', '资料加载失败：' + explain(error)))
   }
 })
-
-/** 字号改动直接落到 CSS 变量，编辑器马上跟着变（保存前只影响本机） */
-watch(
-  fontSize,
-  (v) => {
-    document.documentElement.style.setProperty('--editor-font-size', `${v}px`)
-  },
-  { immediate: true },
-)
 
 async function save() {
   const city = weatherCity.value.trim()
@@ -80,13 +67,13 @@ async function save() {
     say('err', '城市名不要太长（24 字以内）')
     return
   }
-  const font = clampFont(Number(fontSize.value))
   saving.value = true
   try {
     await userStore.saveSettings({
       weatherCity: city,
       dailyGoal: Math.round(goal),
-      fontSize: font,
+      fontSize: theme.fontSize,
+      editorFont: theme.editorFont,
       aiToolbar: companion.value.toolbar,
       aiAutomatic: companion.value.automatic,
     })
@@ -95,7 +82,7 @@ async function save() {
   } catch (error) {
     const code = getCode(error)
     const reason = code === 1005 ? '有数值超出了允许范围' : code === 400 ? '参数校验没有通过' : explain(error)
-    say('err', `${reason}——界面上的字号变化依然生效，但没有存进账号`, 6500)
+    say('err', `${reason}——界面上的字体与字号变化依然生效，但没有存进账号`, 6500)
   } finally {
     saving.value = false
   }
@@ -120,17 +107,7 @@ async function save() {
         <span class="field-row__hint muted">0 ~ 20000。</span>
       </label>
 
-      <div class="field-row">
-        <span class="field-row__label">编辑器字号</span>
-        <div class="range-line">
-          <input v-model.number="fontSize" type="range" min="12" max="24" step="1" aria-label="编辑器字号" />
-          <span class="range-line__value metric">{{ fontSize }}px</span>
-        </div>
-        <div class="font-sample" :style="{ fontSize: `${fontSize}px` }">
-          窗外的雨落在梧桐叶上，笔尖也跟着慢了下来。
-        </div>
-        <span class="field-row__hint muted">拖动即可预览。</span>
-      </div>
+      <EditorTypography />
 
       <div class="field-row">
         <span class="field-row__label">AI 伴写</span>
@@ -215,34 +192,6 @@ async function save() {
 .field-row__hint {
   font-size: 12px;
   line-height: 1.6;
-}
-
-.range-line {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-}
-
-input[type='range'] {
-  flex: 1;
-  accent-color: var(--brand-base);
-}
-
-.range-line__value {
-  min-width: 46px;
-  text-align: right;
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.font-sample {
-  border: 1px dashed var(--paper-line);
-  border-radius: var(--r-md);
-  background: var(--paper-muted);
-  color: var(--ink);
-  padding: var(--sp-3);
-  line-height: 1.8;
-  font-family: var(--font-serif);
 }
 
 .feature-check {

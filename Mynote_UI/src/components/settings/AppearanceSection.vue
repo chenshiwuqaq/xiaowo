@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import EditorTypography from './EditorTypography.vue'
 import { fileApi } from '@/api'
 import { getCode } from '@/api/http'
 import { useThemeStore, type MascotKey, type PatternKey } from '@/stores/theme'
@@ -40,7 +41,6 @@ watch(
     theme.pattern,
     theme.pageBg,
     theme.customBgUrl,
-    theme.editorFont,
     theme.mascot,
     theme.radius,
     theme.particle,
@@ -200,25 +200,8 @@ async function saveToAccount() {
 
     <hr class="divider" />
 
-    <!-- 编辑区字体 -->
     <div class="group">
-      <h3 class="group__title">编辑区字体</h3>
-      <p class="muted tiny">只改变书写页正文的字体，界面的按钮和菜单不受影响。</p>
-      <div class="font-grid" role="group" aria-label="编辑区字体">
-        <button
-          v-for="font in theme.EDITOR_FONTS"
-          :key="font.key"
-          type="button"
-          class="font-item"
-          :class="{ 'font-item--active': theme.editorFont === font.key }"
-          :aria-pressed="theme.editorFont === font.key"
-          @click="theme.editorFont = font.key"
-        >
-          <span class="font-item__sample" :style="{ fontFamily: font.stack }" aria-hidden="true">永 Aa</span>
-          <span class="font-item__name">{{ font.name }}</span>
-          <span class="font-item__desc muted">{{ font.desc }}</span>
-        </button>
-      </div>
+      <EditorTypography />
     </div>
 
     <hr class="divider" />
@@ -263,20 +246,6 @@ async function saveToAccount() {
         <span class="chip chip--brand">当前使用自定义图片</span>
         <code class="custom-row__url muted">{{ theme.customBgUrl }}</code>
         <button type="button" class="btn btn--sm btn--ghost" @click="clearCustomBg">换回预设</button>
-      </div>
-
-      <div
-        class="editor-preview editor-paper"
-        :class="[theme.currentPatternClass, { 'editor-paper--image': theme.editorHasImage }]"
-        :style="theme.editorBackgroundStyle"
-        aria-hidden="true"
-      >
-        <div class="editor-preview__inner">
-          <span class="editor-preview__meta">预览 · {{ theme.editorFontName }}</span>
-          <p class="editor-preview__text" :style="{ fontFamily: theme.editorFontStack }">
-            窗外的雨落在梧桐叶上，笔尖也跟着慢了下来。
-          </p>
-        </div>
       </div>
     </div>
 
@@ -515,63 +484,6 @@ async function saveToAccount() {
   box-shadow: var(--sh-1);
 }
 
-/* 编辑区字体 */
-.font-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
-  gap: 10px;
-  margin-top: var(--sp-3);
-}
-
-.font-item {
-  display: grid;
-  justify-items: center;
-  gap: 3px;
-  padding: 10px 8px;
-  border: 1px solid var(--paper-line);
-  border-radius: var(--r-md);
-  background: var(--paper-surface);
-  color: var(--ink-2);
-  font: inherit;
-  text-align: center;
-  cursor: pointer;
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
-}
-
-.font-item:hover {
-  border-color: var(--brand-line);
-}
-
-.font-item--active {
-  border-color: var(--brand-base);
-  box-shadow: 0 0 0 2px var(--brand-soft-strong);
-  color: var(--brand-text);
-}
-
-.font-item__sample {
-  font-size: 24px;
-  line-height: 1.35;
-  color: var(--ink);
-  white-space: nowrap;
-}
-
-.font-item--active .font-item__sample {
-  color: var(--brand-text);
-}
-
-.font-item__name {
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.font-item__desc {
-  font-size: 11.5px;
-  line-height: 1.4;
-}
-
 /* 编辑区背景 */
 .bg-grid {
   display: grid;
@@ -650,32 +562,6 @@ async function saveToAccount() {
   white-space: nowrap;
   min-width: 0;
   flex: 1 1 180px;
-}
-
-.editor-preview {
-  margin-top: var(--sp-4);
-  border: 1px solid var(--paper-line);
-  border-radius: var(--r-md);
-  overflow: hidden;
-}
-
-.editor-preview__inner {
-  padding: var(--sp-4);
-  display: grid;
-  gap: 8px;
-}
-
-.editor-preview__meta {
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--ink-3);
-}
-
-.editor-preview__text {
-  color: var(--ink);
-  font-size: 15px;
-  line-height: 1.85;
-  word-break: break-word;
 }
 
 /* 圆角 */

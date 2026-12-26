@@ -274,7 +274,8 @@ watch(open, (isOpen, _, cleanup) => {
       @click="toggle"
     >
       <span class="app-select__value" :class="{ 'is-placeholder': !current }">
-        {{ current?.label ?? placeholder }}
+        <slot v-if="current" name="label" :option="current">{{ current.label }}</slot>
+        <template v-else>{{ placeholder }}</template>
       </span>
     </button>
     <svg v-if="!editable || options.length" class="app-select__caret" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -314,7 +315,7 @@ watch(open, (isOpen, _, cleanup) => {
           @click="choose(option)"
           @pointermove="highlight = index"
         >
-          <span class="app-select__label">{{ option.label }}</span>
+          <span class="app-select__label"><slot name="label" :option="option">{{ option.label }}</slot></span>
           <small v-if="option.hint" class="app-select__hint">{{ option.hint }}</small>
         </button>
       </div>

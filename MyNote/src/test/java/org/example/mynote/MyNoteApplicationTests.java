@@ -231,6 +231,24 @@ class MyNoteApplicationTests {
     }
 
     @Test
+    void editorFontAndSizeRoundTripTogether() {
+        var dto = settings();
+        for (String font : org.example.mynote.service.AccountPreferences.EDITOR_FONTS) {
+            dto.setEditorFont(font);
+            dto.setFontSize(24);
+            profiles.updateSettings(dto);
+            var saved = profiles.getProfile();
+            assertEquals(font, saved.getEditorFont());
+            assertEquals(24, saved.getFontSize());
+        }
+        dto.setFontSize(12);
+        profiles.updateSettings(dto);
+        assertEquals(12, profiles.getProfile().getFontSize());
+        dto.setFontSize(25);
+        assertThrows(BizException.class, () -> profiles.updateSettings(dto));
+    }
+
+    @Test
     void predictionUsesOnlyCurrentDraftAndRejectsUnownedNotes() {
         var draft = new AiCompletionDTO(noteId, "临时标题", 3, "还剩", "放学了", null, 4L);
         assertThrows(BizException.class, () -> ai.completion(createUser(), draft));

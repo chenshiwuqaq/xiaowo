@@ -29,7 +29,6 @@ watch(
     theme.pattern,
     theme.pageBg,
     theme.customBgUrl,
-    theme.editorFont,
     theme.mascot,
     theme.radius,
     theme.particle,
