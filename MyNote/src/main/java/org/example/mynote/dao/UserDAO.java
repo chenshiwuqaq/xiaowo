@@ -4,6 +4,8 @@ import org.example.mynote.entity.UserDO;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import java.util.Optional;
 
 /**
@@ -13,6 +15,10 @@ import java.util.Optional;
  */
 @Repository
 public interface UserDAO extends JpaRepository<UserDO, Long> {
+
+    // 成长、个人资料和写作偏好共用用户行，所有写入都先锁定最新值。
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    Optional<UserDO> findLockedById(Long id);
 
     /**
      * 按登录账号查询用户。
@@ -45,5 +51,6 @@ public interface UserDAO extends JpaRepository<UserDO, Long> {
      * @param email   绑定邮箱
      * @return 用户
      */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
     Optional<UserDO> findFirstByAccountAndEmail(String account, String email);
 }

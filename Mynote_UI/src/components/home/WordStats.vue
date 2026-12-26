@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /**
- * 今日字数与书写概览：目标进度环、连续打卡、两个字数口径、类型分布。
+ * 今日字数与书写概览：目标进度环、连续书写、两个字数口径、类型分布。
  *
  * 刻意保留两个口径（产品设定，不合并成一个数字）：
  *   - 作品总字数 totalWords：现存笔记的字数之和；
- *   - 累计书写 writtenWords：写过的每个字都算，含删改重写，所以总是更大。
+ *   - 累计书写 writtenWords：写过的每个字都算，含删改重写。
  */
 import { computed } from 'vue'
 import type { TypeCount } from '@/api/types'
@@ -85,7 +85,7 @@ function fmt(n: number): string {
           今日目标达成 · 多写的字，是给明天的小费
         </p>
         <div class="stats__chips">
-          <span class="chip chip--brand">连续打卡 {{ props.streakDays }} 天</span>
+          <span class="chip chip--brand">连续书写 {{ props.streakDays }} 天</span>
           <span class="chip">笔记 {{ props.noteCount }} 篇</span>
           <span v-if="props.lastMilestone" class="chip">里程碑：{{ props.lastMilestone }}</span>
         </div>

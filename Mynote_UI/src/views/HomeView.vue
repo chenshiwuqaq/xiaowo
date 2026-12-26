@@ -11,6 +11,7 @@ import { useRouter } from 'vue-router'
 import { homeApi } from '@/api'
 import { isIgnorable } from '@/api/http'
 import type { Greeting, HomeOverview, NoteItem } from '@/api/types'
+import GrowthCard from '@/components/home/GrowthCard.vue'
 import ClockCard from '@/components/home/ClockCard.vue'
 import WordStats from '@/components/home/WordStats.vue'
 import WeatherCard from '@/components/home/WeatherCard.vue'
@@ -89,6 +90,8 @@ const NOTE_TYPE_COLOR: Record<number, string> = { 1: '科研', 2: '生活', 3: '
     </header>
 
     <p v-if="error" class="page-notice" role="alert">{{ error }}</p>
+
+    <GrowthCard />
 
     <!-- 顶部三卡：时钟 / 字数 / 天气 -->
     <div v-if="loading" class="home__grid">

@@ -24,6 +24,8 @@ import org.example.mynote.entity.NoteTagDO;
 import org.example.mynote.entity.TagDO;
 import org.example.mynote.entity.WritingLogDO;
 import org.example.mynote.service.NoteService;
+import org.example.mynote.service.GrowthService;
+import org.example.mynote.vo.GrowthVO;
 import org.example.mynote.util.WordCountUtil;
 import org.example.mynote.vo.ImportResultVO;
 import org.example.mynote.vo.NoteDetailVO;
@@ -50,7 +52,6 @@ import java.nio.charset.Charset;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -140,6 +141,8 @@ public class NoteServiceImpl implements NoteService {
 
     private final WritingLogDAO writingLogDAO;
 
+    private final GrowthService growth;
+
     private final NoteHistoryDAO noteHistoryDAO;
 
     private final NoteReferenceDAO noteReferenceDAO;
@@ -148,7 +151,8 @@ public class NoteServiceImpl implements NoteService {
 
     public NoteServiceImpl(NoteDAO noteDAO, FolderDAO folderDAO, TagDAO tagDAO, NoteTagDAO noteTagDAO,
                            WritingLogDAO writingLogDAO, NoteHistoryDAO noteHistoryDAO,
-                           NoteReferenceDAO noteReferenceDAO, AppProperties appProperties) {
+                           NoteReferenceDAO noteReferenceDAO, AppProperties appProperties, GrowthService growth) {
+        this.growth = growth;
         this.noteDAO = noteDAO;
         this.folderDAO = folderDAO;
         this.tagDAO = tagDAO;
@@ -237,11 +241,13 @@ public class NoteServiceImpl implements NoteService {
         note.setUpdateTime(now);
         noteDAO.save(note);
         // 新建即有内容时按当日书写量计入，否则主页热力图会把"新开一篇长文"漏掉
-        recordWritingDelta(userId, note.getId(), note.getWordCount());
+        GrowthVO progress = recordWritingDelta(userId, note.getId(), note.getWordCount());
         if (dto.getTagNames() != null) {
             rebuildTags(note.getId(), dto.getTagNames(), userId);
         }
-        return toDetailVO(note, loadTagMap(userId));
+        NoteDetailVO detail = toDetailVO(note, loadTagMap(userId));
+        detail.setGrowth(progress);
+        return detail;
     }
 
     /**
@@ -252,13 +258,15 @@ public class NoteServiceImpl implements NoteService {
     @Transactional(rollbackFor = Exception.class)
     public NoteDetailVO update(Long id, NoteUpdateDTO dto) {
         Long userId = UserContext.require();
-        NoteDO note = requireNote(id, userId);
+        NoteDO note = noteDAO.findLockedByIdAndUserId(id, userId);
+        if (note == null || Boolean.TRUE.equals(note.getDeleted())) throw new BizException(ResultCode.NOT_FOUND);
         String newContent = dto.getContent() == null ? nvl(note.getContent()) : dto.getContent();
         if (Boolean.TRUE.equals(dto.getSnapshot())) {
             saveSnapshot(note, dto.getSnapshotSource() == null ? Constants.HISTORY_SOURCE_SAVE
                     : dto.getSnapshotSource());
         }
-        int oldWordCount = note.getWordCount() == null ? 0 : note.getWordCount();
+        // 老笔记可能沿用早期计数规则，不能把历史字数差额当成本次写作。
+        int oldWordCount = WordCountUtil.count(note.getContent());
         note.setTitle(resolveTitle(dto.getTitle(), newContent));
         note.setContent(newContent);
         note.setSummary(WordCountUtil.summarize(newContent, SUMMARY_LENGTH));
@@ -271,11 +279,15 @@ public class NoteServiceImpl implements NoteService {
         }
         note.setUpdateTime(LocalDateTime.now());
         noteDAO.save(note);
-        recordWritingDelta(userId, note.getId(), note.getWordCount() - oldWordCount);
+        int delta = note.getWordCount() - oldWordCount;
+        GrowthVO progress = Constants.HISTORY_SOURCE_AI.equals(dto.getSnapshotSource()) ? null
+                : recordWritingDelta(userId, note.getId(), delta);
         if (dto.getTagNames() != null) {
             rebuildTags(note.getId(), dto.getTagNames(), userId);
         }
-        return toDetailVO(note, loadTagMap(userId));
+        NoteDetailVO detail = toDetailVO(note, loadTagMap(userId));
+        detail.setGrowth(progress);
+        return detail;
     }
 
     @Override
@@ -596,17 +608,17 @@ public class NoteServiceImpl implements NoteService {
     /**
      * 字数增量入当日书写日志；纯搬运（增量为 0）不记，避免污染打卡统计。
      */
-    private void recordWritingDelta(Long userId, Long noteId, int delta) {
-        if (delta == 0) {
-            return;
-        }
+    private GrowthVO recordWritingDelta(Long userId, Long noteId, int delta) {
+        if (delta <= 0) return null;
+        GrowthVO progress = growth.recordWriting(delta);
         WritingLogDO logDO = new WritingLogDO();
         logDO.setUserId(userId);
         logDO.setNoteId(noteId);
-        logDO.setLogDate(LocalDate.now());
+        logDO.setLogDate(progress.today());
         logDO.setWordDelta(delta);
         logDO.setCreateTime(LocalDateTime.now());
         writingLogDAO.save(logDO);
+        return progress;
     }
 
     /**

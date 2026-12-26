@@ -1163,6 +1163,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
 <style scoped>
 .notes {
   height: calc(100vh - 61px);
+  @media (max-width: 720px) { height: calc(100vh - 98px); }
   display: grid;
   grid-template-columns: 240px 200px minmax(0, 1fr);
   min-height: 0;

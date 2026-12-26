@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import TitleBadge from '@/components/TitleBadge.vue'
 import { fileApi } from '@/api'
 import { getCode } from '@/api/http'
 import { useUserStore } from '@/stores/user'
@@ -171,6 +172,10 @@ async function save() {
         </svg>
       </div>
       <div class="avatar-row__side">
+        <RouterLink v-if="userStore.growth" to="/settings?section=growth">
+          <TitleBadge :tier="userStore.growth.equipped" :label="userStore.equippedTitle" />
+          管理头衔 ›
+        </RouterLink>
         <button type="button" class="btn btn--sm" :disabled="uploading" @click="pickAvatar">
           {{ uploading ? '上传中…' : '上传头像' }}
         </button>

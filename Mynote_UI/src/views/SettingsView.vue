@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, computed } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import GrowthSection from '@/components/settings/GrowthSection.vue'
 import { useUserStore } from '@/stores/user'
 import ProfileSection from '@/components/settings/ProfileSection.vue'
 import PasswordSection from '@/components/settings/PasswordSection.vue'
@@ -8,20 +10,23 @@ import WritingSection from '@/components/settings/WritingSection.vue'
 import AiModelSection from '@/components/settings/AiModelSection.vue'
 import Mascot from '@/components/Mascot.vue'
 
-type SectionKey = 'profile' | 'password' | 'appearance' | 'writing' | 'ai'
+type SectionKey = 'growth' | 'profile' | 'password' | 'appearance' | 'writing' | 'ai'
 
 const userStore = useUserStore()
 
 /** 左侧分组导航的定义；图标在每个分组里用 v-if 内联绘制 */
 const sections: { key: SectionKey; title: string; desc: string }[] = [
   { key: 'profile', title: '基础信息', desc: '头像、昵称与联系方式' },
+  { key: 'growth', title: '成长与头衔', desc: '等级、经验与头衔佩戴' },
   { key: 'password', title: '安全', desc: '修改登录密码' },
   { key: 'appearance', title: '外观主题', desc: '主色、书页与陪伴小兽' },
   { key: 'writing', title: '书写习惯', desc: '天气城市、字数目标与正文字号' },
   { key: 'ai', title: 'AI 模型', desc: '服务商、密钥与连通测试' },
 ]
 
-const active = ref<SectionKey>('profile')
+const route = useRoute()
+const router = useRouter()
+const active = computed(() => sections.find(item => item.key === route.query.section)?.key ?? 'profile')
 const loadError = ref('')
 
 onMounted(() => {
@@ -50,7 +55,7 @@ onMounted(() => {
           class="nav-item"
           :class="{ 'nav-item--active': active === item.key }"
           :aria-current="active === item.key ? 'page' : undefined"
-          @click="active = item.key"
+          @click="router.replace({ query: { section: item.key } })"
         >
           <svg
             class="nav-item__icon"
@@ -67,6 +72,10 @@ onMounted(() => {
             <template v-if="item.key === 'profile'">
               <path d="M12 12a3.6 3.6 0 1 0 0-7.2 3.6 3.6 0 0 0 0 7.2Z" />
               <path d="M5 19.5c1.3-3.2 3.9-4.8 7-4.8s5.7 1.6 7 4.8" />
+            </template>
+            <template v-else-if="item.key === 'growth'">
+              <circle cx="12" cy="9" r="6" />
+              <path d="m8 14-2 8 6-3 6 3-2-8M10 9l1.5 1.5 3-3" />
             </template>
             <template v-else-if="item.key === 'password'">
               <rect x="6.5" y="10.5" width="11" height="8" rx="2.2" />
@@ -96,6 +105,7 @@ onMounted(() => {
       <main class="settings__main">
         <div :key="active" class="anim-fade-up">
           <ProfileSection v-if="active === 'profile'" />
+          <GrowthSection v-else-if="active === 'growth'" />
           <PasswordSection v-else-if="active === 'password'" />
           <AppearanceSection v-else-if="active === 'appearance'" />
           <WritingSection v-else-if="active === 'writing'" />
@@ -149,7 +159,7 @@ onMounted(() => {
   flex-direction: column;
   gap: 2px;
   position: sticky;
-  top: var(--sp-5);
+  top: 80px;
 }
 
 .nav-item {
@@ -212,7 +222,7 @@ onMounted(() => {
 
 @media (max-width: 880px) {
   .settings__body {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .settings__nav {
@@ -222,6 +232,7 @@ onMounted(() => {
   }
 
   .nav-item {
+    width: auto;
     flex: none;
   }
 

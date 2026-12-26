@@ -8,12 +8,14 @@ import org.example.mynote.dto.RegisterDTO;
 import org.example.mynote.dto.ResetPasswordDTO;
 import org.example.mynote.entity.UserDO;
 import org.example.mynote.service.AuthService;
+import org.example.mynote.service.AccountPreferences;
 import org.example.mynote.util.JwtUtil;
 import org.example.mynote.vo.LoginVO;
 import org.example.mynote.vo.ProviderVO;
 import org.example.mynote.vo.UserVO;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -77,7 +79,10 @@ public class AuthServiceImpl implements AuthService {
 
     private final JwtUtil jwtUtil;
 
-    public AuthServiceImpl(UserDAO userDAO, PasswordEncoder passwordEncoder, JwtUtil jwtUtil) {
+    private final AccountPreferences account;
+
+    public AuthServiceImpl(UserDAO userDAO, PasswordEncoder passwordEncoder, JwtUtil jwtUtil, AccountPreferences account) {
+        this.account = account;
         this.userDAO = userDAO;
         this.passwordEncoder = passwordEncoder;
         this.jwtUtil = jwtUtil;
@@ -147,6 +152,7 @@ public class AuthServiceImpl implements AuthService {
      * @param dto 账号、绑定邮箱与新密码
      */
     @Override
+    @Transactional
     public void resetPassword(ResetPasswordDTO dto) {
         UserDO user = userDAO.findFirstByAccountAndEmail(dto.getAccount(), dto.getEmail())
                 .orElseThrow(() -> new BizException(ResultCode.RESET_FAILED));
@@ -253,7 +259,7 @@ public class AuthServiceImpl implements AuthService {
         vo.setWeatherCity(user.getWeatherCity());
         vo.setDailyGoal(user.getDailyGoal());
         vo.setFontSize(user.getFontSize());
-        vo.setAiFeatureMap(user.getAiFeatureMap());
+        vo.setAiFeatureMap(account.clientFlags(user.getAiFeatureMap()));
         vo.setCreateTime(user.getCreateTime());
         return vo;
     }

@@ -11,6 +11,7 @@ import type {
   Diagram,
   FolderNode,
   Greeting,
+  Growth,
   HomeOverview,
   ImportResult,
   KnowledgeResult,
@@ -50,6 +51,9 @@ export const authApi = {
 
 /** 资料与设置接口 */
 export const userApi = {
+  growth: () => get<Growth>('/user/growth'),
+  checkIn: () => post<Growth>('/user/growth/check-in'),
+  equip: (rank: number, title?: string) => put<Growth>('/user/growth/title', { rank, title }),
   profile: () => get<UserProfile>('/user/profile'),
   /**
    * 更新资料。

@@ -5,7 +5,9 @@
  * 负责三件事：氛围层（纸感噪点 + 装饰图案 + 漂浮粒子）、顶栏导航、路由出口。
  * 登录页与 404 不显示顶栏，避免"还没进门就看到一整套后台导航"。
  */
-import { computed, onMounted, ref } from 'vue'
+import TitleBadge from '@/components/TitleBadge.vue'
+import { ElMessage } from 'element-plus'
+import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
@@ -18,6 +20,22 @@ const theme = useThemeStore()
 const user = useUserStore()
 
 const drawerOpen = ref(false)
+
+watch([() => user.profile?.id, () => route.path], () => {
+  if (user.profile && !route.meta.public) void user.refreshGrowth()
+}, { immediate: true })
+
+watch(() => user.growth?.level, (level, previous) => {
+  if (level && previous && level > previous) {
+    ElMessage.success(`升到 Lv.${level}，解锁「${user.growth?.ranks[level - 1]?.title}」`)
+  }
+})
+
+function onFocus() {
+  if (user.hasToken()) void user.refreshGrowth()
+}
+onMounted(() => window.addEventListener('focus', onFocus))
+onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 
 /** 登录页/404 用纯净布局 */
 const bare = computed(() => route.meta.public === true)
@@ -91,9 +109,12 @@ onMounted(async () => {
           {{ theme.mode === 'dark' ? '☀' : '☾' }}
         </button>
         <button class="me" type="button" @click="router.push('/settings')">
-          <img v-if="avatarUrl" :src="avatarUrl" :alt="user.displayName" />
-          <span v-else class="me__fallback">{{ initials() }}</span>
-          <span class="me__name">{{ user.displayName }}</span>
+          <span class="me__person">
+            <img v-if="avatarUrl" :src="avatarUrl" :alt="user.displayName" />
+            <span v-else class="me__fallback">{{ initials() }}</span>
+            <span class="me__name">{{ user.displayName }}</span>
+          </span>
+          <TitleBadge v-if="user.growth" compact :tier="user.growth.equipped" :label="user.equippedTitle" />
         </button>
         <button
           v-if="user.hasToken()"
@@ -143,7 +164,8 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   gap: var(--sp-5);
-  padding: var(--sp-3) var(--sp-6);
+  height: 61px;
+  padding: 4px var(--sp-6);
   background: color-mix(in srgb, var(--paper-page) 88%, transparent);
   backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--paper-line-soft);
@@ -239,17 +261,29 @@ onMounted(async () => {
 }
 
 .me {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 32px;
-  padding: 0 10px 0 4px;
-  border: 1px solid var(--paper-line);
-  border-radius: var(--r-pill);
-  background: var(--paper-surface);
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 1px 4px;
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
   cursor: pointer;
   color: var(--ink);
   font-size: 13px;
+}
+
+.me__person {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.me__name {
+  max-width: 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .me:hover {
@@ -294,15 +328,31 @@ onMounted(async () => {
   white-space: nowrap;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 930px) {
   .topbar {
     padding: var(--sp-3) var(--sp-4);
     gap: var(--sp-3);
   }
 
+  .nav__item { padding-inline: 8px; }
   .brand__text em,
   .me__name {
     display: none;
   }
+}
+
+@media (max-width: 720px) {
+  .topbar { flex-wrap: wrap; height: 98px; padding: 4px 12px; gap: 0; }
+  .topbar__right { gap: 3px; }
+  .nav { order: 3; width: 100%; justify-content: space-around; margin: 0; }
+  .brand__text { display: none; }
+  .brand__lamp { width: 20px; height: 20px; }
+}
+@media (max-width: 360px) {
+  .brand { display: none; }
+  .topbar__right { width: 100%; justify-content: space-between; }
+}
+@media (min-width: 420px) and (max-width: 720px) {
+  .brand__text { display: flex; }
 }
 </style>

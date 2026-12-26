@@ -1,7 +1,6 @@
 package org.example.mynote.ai;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import org.example.mynote.service.AccountPreferences;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.example.mynote.common.BizException;
 import org.example.mynote.dao.AiConfigDAO;
@@ -18,27 +17,16 @@ public class AiPreferences {
             "title", "summary", "consistency", "name", "ending");
     private static final Set<String> OTHER = Set.of("completion", "chat", "suggest", "diagram", "reference", "agent");
 
-    private final ObjectMapper json;
+    private final AccountPreferences account;
     private final AiConfigDAO configs;
 
-    public AiPreferences(ObjectMapper json, AiConfigDAO configs) {
-        this.json = json;
+    public AiPreferences(AccountPreferences account, AiConfigDAO configs) {
+        this.account = account;
         this.configs = configs;
     }
 
-    private ObjectNode read(String value) {
-        if (value != null && !value.isBlank()) {
-            try {
-                if (json.readTree(value) instanceof ObjectNode root) return root;
-            } catch (JsonProcessingException ignored) {
-                // 兼容早期损坏的插件开关
-            }
-        }
-        return json.createObjectNode();
-    }
-
     public Long modelId(String value, String feature) {
-        var id = read(value).path("models").path(feature);
+        var id = account.read(value).path("models").path(feature);
         if (id.isMissingNode()) return null;
         if (!id.isIntegralNumber() || !id.canConvertToLong()) throw unavailable();
         return id.longValue();
@@ -49,9 +37,9 @@ public class AiPreferences {
     }
 
     public void merge(UserDO user, SettingsDTO dto) {
-        var root = read(user.getAiFeatureMap());
+        var root = account.read(user.getAiFeatureMap());
         if (dto.getAiFeatureMap() != null) {
-            var flags = read(dto.getAiFeatureMap());
+            var flags = account.read(dto.getAiFeatureMap());
             for (String type : Set.of("1", "2", "3", "4")) {
                 if (flags.path(type).isObject()) root.set(type, flags.get(type));
             }

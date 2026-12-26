@@ -20,4 +20,7 @@ public class NoteDetailVO extends NoteVO implements Serializable {
      * Markdown 正文
      */
     private String content;
+
+    /** 新增正文保存成功时随响应更新成长进度。 */
+    private GrowthVO growth;
 }

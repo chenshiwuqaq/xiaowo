@@ -15,8 +15,7 @@ import java.util.List;
  * <ul>
  *   <li>{@code totalWords} 作品总字数：当前库里未删除笔记的 word_count 之和，
  *       删掉一篇笔记它就会变小，代表"我现在有多少作品"；</li>
- *   <li>{@code writtenWords} 书写总量：全部书写日志 word_delta 之和，含写下后又删改掉的字数，
- *       只增不减，代表"我这些年敲了多少字"，所以它一定不小于 totalWords。</li>
+ *   <li>{@code writtenWords} 书写总量：书写日志的正增量之和，含写下后又删改掉的字数。</li>
  * </ul>
  *
  * @author MyNote
@@ -57,7 +56,7 @@ public class HomeVO implements Serializable {
     private Long writtenWords;
 
     /**
-     * 今日书写净增字数
+     * 今日书写新增字数
      */
     private Integer todayWords;
 
@@ -72,7 +71,7 @@ public class HomeVO implements Serializable {
     private Boolean goalReached;
 
     /**
-     * 连续打卡天数，断档后为重新累积的天数；今天没写但昨天写了不算断，
+     * 连续书写天数，断档后为重新累积的天数；今天没写但昨天写了不算断，
      * 昨天及更早都断了才是 0
      */
     private Integer streakDays;

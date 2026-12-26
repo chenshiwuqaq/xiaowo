@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { authApi, userApi } from '@/api'
 import { ApiError, clearToken, getCode, getToken, setToken } from '@/api/http'
-import type { LoginResult, UserProfile } from '@/api/types'
+import type { Growth, LoginResult, UserProfile } from '@/api/types'
 import { useThemeStore } from './theme'
 
 /**
@@ -15,11 +15,40 @@ export const useUserStore = defineStore('user', () => {
   const token = ref<string>(getToken())
   const profile = ref<UserProfile | null>(null)
   const loading = ref(false)
+  const growth = ref<Growth | null>(null)
+  const growthError = ref('')
+  const equippedTitle = computed(() => {
+    const g = growth.value
+    if (!g) return ''
+    if (g.equipped === g.ranks.length && g.customTitle) return g.customTitle
+    return g.ranks[g.equipped - 1]?.title ?? ''
+  })
+
+  // 自动保存、切页刷新与签到可能乱序返回。
+  function applyGrowth(next?: Growth) {
+    if (!next || next.userId !== profile.value?.id) return
+    const prev = growth.value
+    if (prev && (next.revision < prev.revision || next.today < prev.today)) return
+    growth.value = next
+    growthError.value = ''
+  }
+
+  async function refreshGrowth() {
+    if (!profile.value) return
+    const id = profile.value.id
+    try {
+      applyGrowth(await userApi.growth())
+    } catch (e) {
+      if (profile.value?.id === id) growthError.value = e instanceof Error ? e.message : '成长记录加载失败'
+    }
+  }
 
   const logged = computed(() => Boolean(token.value))
   const displayName = computed(() => profile.value?.username || profile.value?.account || '朋友')
 
   function adopt(result: LoginResult) {
+    growth.value = null
+    growthError.value = ''
     token.value = result.token
     profile.value = result.user
     setToken(result.token)
@@ -122,12 +151,19 @@ export const useUserStore = defineStore('user', () => {
 
   function logout() {
     token.value = ''
+    growth.value = null
+    growthError.value = ''
     profile.value = null
     clearToken()
   }
 
   return {
     token,
+    growth,
+    growthError,
+    equippedTitle,
+    applyGrowth,
+    refreshGrowth,
     profile,
     loading,
     logged,

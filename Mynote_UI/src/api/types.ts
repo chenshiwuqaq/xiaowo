@@ -12,6 +12,24 @@ export interface ApiResponse<T> {
   data: T
 }
 
+export interface Growth {
+  userId: number
+  revision: number
+  today: string
+  xp: number
+  level: number
+  ranks: { title: string; threshold: number }[]
+  equipped: number
+  automatic: boolean
+  customTitle?: string | null
+  checkedIn: boolean
+  streak: number
+  rewards: number[]
+  writingWords: number
+  wordsPerXp: number
+  dailyLimit: number
+}
+
 export interface UserProfile {
   id: number
   account: string
@@ -69,6 +87,7 @@ export interface NoteItem {
 
 /** 详情（含正文） */
 export interface NoteDetail extends NoteItem {
+  growth?: Growth
   content: string
 }
 

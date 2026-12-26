@@ -38,7 +38,7 @@ public interface WritingLogDAO extends JpaRepository<WritingLogDO, Long> {
      * @return 当日字数
      */
     @Query("select coalesce(sum(w.wordDelta), 0) from WritingLogDO w where w.userId = :userId "
-            + "and w.logDate = :date")
+            + "and w.logDate = :date and w.wordDelta > 0")
     int sumOfDay(@Param("userId") Long userId, @Param("date") LocalDate date);
 
     /**
@@ -57,7 +57,7 @@ public interface WritingLogDAO extends JpaRepository<WritingLogDO, Long> {
      * @param userId 用户 id
      * @return 合计
      */
-    @Query("select coalesce(sum(w.wordDelta), 0) from WritingLogDO w where w.userId = :userId")
+    @Query("select coalesce(sum(w.wordDelta), 0) from WritingLogDO w where w.userId = :userId and w.wordDelta > 0")
     long sumAll(@Param("userId") Long userId);
 
     /**

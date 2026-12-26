@@ -10,6 +10,7 @@ import org.example.mynote.dao.WritingLogDAO;
 import org.example.mynote.entity.UserDO;
 import org.example.mynote.entity.WritingLogDO;
 import org.example.mynote.service.StatsService;
+import org.example.mynote.service.GrowthService;
 import org.example.mynote.vo.DailyWordVO;
 import org.example.mynote.vo.HomeVO;
 import org.example.mynote.vo.NoteBriefVO;
@@ -36,7 +37,7 @@ import java.util.Map;
  * <ul>
  *   <li>totalWords 走 NoteDAO.countAndSumWords，只统计 deleted=false 的笔记的 word_count，
  *       是"作品存量"，删笔记会变小；</li>
- *   <li>writtenWords 走 WritingLogDAO.sumAll，把历史上每一次保存产生的 word_delta 全加起来，
+ *   <li>writtenWords 走 WritingLogDAO.sumAll，把历史上每一次保存产生的正增量加起来，
  *       写下又删掉的字照样计入，是"劳动量"，只增不减。 writtenWords 比 totalWords 大是设计意图，
  *       用它安慰作者"你其实已经写了这么多"，不能被存量数字抹掉。</li>
  * </ul>
@@ -151,7 +152,7 @@ public class StatsServiceImpl implements StatsService {
         Long userId = UserContext.require();
         UserDO user = requireUser(userId);
         List<NoteDAO.NoteBrief> briefs = noteDAO.findAllBrief(userId);
-        LocalDate today = LocalDate.now();
+        LocalDate today = GrowthService.today();
 
         HomeVO vo = new HomeVO();
         vo.setUsername(user.getUsername());
@@ -188,7 +189,7 @@ public class StatsServiceImpl implements StatsService {
     public WritingCalendarVO writingCalendar(int days) {
         Long userId = UserContext.require();
         int span = clampDays(days);
-        LocalDate end = LocalDate.now();
+        LocalDate end = GrowthService.today();
         LocalDate start = end.minusDays(span - 1L);
 
         WritingCalendarVO vo = new WritingCalendarVO();
@@ -200,7 +201,7 @@ public class StatsServiceImpl implements StatsService {
     public TrendVO trend(int days) {
         Long userId = UserContext.require();
         int span = clampDays(days);
-        LocalDate end = LocalDate.now();
+        LocalDate end = GrowthService.today();
         LocalDate start = end.minusDays(span - 1L);
 
         List<DailyWordVO> series = toDailyWords(loadDailyWords(start, end, userId), start, end);
@@ -209,7 +210,6 @@ public class StatsServiceImpl implements StatsService {
         for (DailyWordVO point : series) {
             int words = point.getWords() == null ? ZERO_WORDS : point.getWords();
             total += words;
-            // 全是删改的日子会给出负值，纵轴上界不能被它带成负数
             max = Math.max(max, words);
         }
         TrendVO vo = new TrendVO();
@@ -223,7 +223,7 @@ public class StatsServiceImpl implements StatsService {
     public boolean todayGoalReached() {
         Long userId = UserContext.require();
         UserDO user = requireUser(userId);
-        return writingLogDAO.sumOfDay(userId, LocalDate.now()) >= resolveDailyGoal(user);
+        return writingLogDAO.sumOfDay(userId, GrowthService.today()) >= resolveDailyGoal(user);
     }
 
     /**
@@ -330,8 +330,7 @@ public class StatsServiceImpl implements StatsService {
     /**
      * 连续打卡天数。
      *
-     * <p>数据源 distinctWritingDates 是倒序且只包含 word_delta &gt; 0 的日子，所以"今天写了一堆
-     * 又全删干净"不算打卡——激励的是留下东西的人，不是反复按保存的人。</p>
+     * <p>数据源 distinctWritingDates 是倒序且只包含 word_delta &gt; 0 的日子，仅在保存时新增过正文的日子计入连续书写。</p>
      *
      * <p>起点判定放宽到昨天：白天没写不等于断签，若最近一次书写就在昨天，连续仍然成立，
      * 用户不必在零点前赶着提交才算数。最近一次早于昨天，或今天之前就没有过书写，则为 0。</p>
@@ -394,7 +393,7 @@ public class StatsServiceImpl implements StatsService {
     }
 
     /**
-     * 区间内的书写日志按天聚合成"日期 → 净增字数"，同一天多次保存会累加。
+     * 区间内的书写日志按天聚合成"日期 → 新增字数"，同一天多次保存会累加。
      *
      * @param start  起始日期（含）
      * @param end    结束日期（含）
@@ -409,7 +408,7 @@ public class StatsServiceImpl implements StatsService {
                 continue;
             }
             int delta = writingLog.getWordDelta() == null ? ZERO_WORDS : writingLog.getWordDelta();
-            daily.merge(writingLog.getLogDate(), delta, Integer::sum);
+            daily.merge(writingLog.getLogDate(), Math.max(0, delta), Integer::sum);
         }
         return daily;
     }

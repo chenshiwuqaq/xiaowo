@@ -7,6 +7,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import java.util.List;
 
 /**
@@ -29,6 +31,10 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
      * @return 笔记
      */
     NoteDO findFirstByIdAndUserId(Long id, Long userId);
+
+    // 并发保存同一篇笔记时，从上一笔已提交的字数计算增量。
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    NoteDO findLockedByIdAndUserId(Long id, Long userId);
 
     boolean existsByIdAndUserIdAndDeletedFalse(Long id, Long userId);
 

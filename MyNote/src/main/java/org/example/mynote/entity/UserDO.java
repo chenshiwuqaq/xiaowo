@@ -91,7 +91,7 @@ public class UserDO implements Serializable {
     private Integer fontSize;
 
     /**
-     * 笔记类型 × AI 功能开关的 JSON 配置，形如 {"1":{"knowledge":false,"references":true}}
+     * 账户 JSON，保留原字段名。包含 AI 偏好和只允许服务端写入的 writingGrowthV1。
      */
     @Column(name = "ai_feature_map", columnDefinition = "TEXT")
     private String aiFeatureMap;

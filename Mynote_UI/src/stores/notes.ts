@@ -1,3 +1,4 @@
+import { useUserStore } from './user'
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { folderApi, noteApi, tagApi, aiApi } from '@/api'
@@ -63,6 +64,7 @@ export function serializeAiFeatureMap(map: Record<number, NoteTypeFeatureFlags>)
  * 这样"用户切换笔记 / 关闭页面前"这些边界都由视图显式处理，不会出现保存与卸载竞态。
  */
 export const useNotesStore = defineStore('notes', () => {
+  const user = useUserStore()
   const folders = ref<FolderNode[]>([])
   const notes = ref<NoteItem[]>([])
   const trash = ref<NoteItem[]>([])
@@ -146,6 +148,7 @@ export const useNotesStore = defineStore('notes', () => {
       title: payload.title ?? '',
       content: payload.content ?? '',
     })
+    user.applyGrowth(created.growth)
     current.value = created
     dirty.value = false
     await Promise.all([loadNotes(), loadFolders()])
@@ -161,6 +164,7 @@ export const useNotesStore = defineStore('notes', () => {
     saveError.value = ''
     try {
       const updated = await noteApi.update(id, payload)
+      user.applyGrowth(updated.growth)
       if (current.value?.id !== id) return updated
       current.value = updated
       dirty.value = version !== editVersion

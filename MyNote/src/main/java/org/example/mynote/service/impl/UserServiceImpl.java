@@ -10,9 +10,11 @@ import org.example.mynote.dto.ProfileUpdateDTO;
 import org.example.mynote.dto.SettingsDTO;
 import org.example.mynote.entity.UserDO;
 import org.example.mynote.service.UserService;
+import org.example.mynote.service.AccountPreferences;
 import org.example.mynote.vo.UserVO;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 
@@ -53,7 +55,11 @@ public class UserServiceImpl implements UserService {
 
     private final AiPreferences preferences;
 
-    public UserServiceImpl(AiPreferences preferences, UserDAO userDAO, PasswordEncoder passwordEncoder) {
+    private final AccountPreferences account;
+
+    public UserServiceImpl(AiPreferences preferences, UserDAO userDAO, PasswordEncoder passwordEncoder,
+                           AccountPreferences account) {
+        this.account = account;
         this.preferences = preferences;
         this.userDAO = userDAO;
         this.passwordEncoder = passwordEncoder;
@@ -81,8 +87,9 @@ public class UserServiceImpl implements UserService {
      * @return 更新后的用户视图对象
      */
     @Override
+    @Transactional
     public UserVO updateProfile(ProfileUpdateDTO dto) {
-        UserDO user = loadCurrentUser();
+        UserDO user = lockCurrentUser();
         user.setUsername(dto.getUsername());
         user.setEmail(dto.getEmail());
         user.setIntro(dto.getIntro());
@@ -105,6 +112,7 @@ public class UserServiceImpl implements UserService {
      * @return 更新后的用户视图对象
      */
     @Override
+    @Transactional
     public UserVO updateSettings(SettingsDTO dto) {
         if (dto.getDailyGoal() < DAILY_GOAL_MIN || dto.getDailyGoal() > DAILY_GOAL_MAX) {
             throw new BizException("每日字数目标须在 " + DAILY_GOAL_MIN + "~" + DAILY_GOAL_MAX + " 之间");
@@ -112,7 +120,7 @@ public class UserServiceImpl implements UserService {
         if (dto.getFontSize() < FONT_SIZE_MIN || dto.getFontSize() > FONT_SIZE_MAX) {
             throw new BizException("字号须在 " + FONT_SIZE_MIN + "~" + FONT_SIZE_MAX + " 之间");
         }
-        UserDO user = loadCurrentUser();
+        UserDO user = lockCurrentUser();
         user.setThemeColor(dto.getThemeColor());
         user.setThemeMode(dto.getThemeMode());
         user.setNoteBg(dto.getNoteBg());
@@ -134,8 +142,9 @@ public class UserServiceImpl implements UserService {
      * @param dto 密码更新入参
      */
     @Override
+    @Transactional
     public void updatePassword(PasswordUpdateDTO dto) {
-        UserDO user = loadCurrentUser();
+        UserDO user = lockCurrentUser();
         if (!passwordEncoder.matches(dto.getOldPassword(), user.getPassword())) {
             throw new BizException(ResultCode.OLD_PASSWORD_WRONG);
         }
@@ -161,6 +170,11 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND, "用户不存在或已被删除"));
     }
 
+    private UserDO lockCurrentUser() {
+        return userDAO.findLockedById(UserContext.require())
+                .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND));
+    }
+
     /**
      * 实体转视图对象：只拷贝契约允许回显的字段，password、status 等内部字段永不入 VO。
      *
@@ -183,7 +197,7 @@ public class UserServiceImpl implements UserService {
         vo.setWeatherCity(user.getWeatherCity());
         vo.setDailyGoal(user.getDailyGoal());
         vo.setFontSize(user.getFontSize());
-        vo.setAiFeatureMap(user.getAiFeatureMap());
+        vo.setAiFeatureMap(account.clientFlags(user.getAiFeatureMap()));
         vo.setCreateTime(user.getCreateTime());
         return vo;
     }
