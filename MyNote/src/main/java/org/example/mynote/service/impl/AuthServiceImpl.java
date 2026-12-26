@@ -256,6 +256,7 @@ public class AuthServiceImpl implements AuthService {
         vo.setThemeColor(user.getThemeColor());
         vo.setThemeMode(user.getThemeMode());
         vo.setNoteBg(user.getNoteBg());
+        vo.setEditorFont(account.editorFont(user.getAiFeatureMap()));
         vo.setWeatherCity(user.getWeatherCity());
         vo.setDailyGoal(user.getDailyGoal());
         vo.setFontSize(user.getFontSize());

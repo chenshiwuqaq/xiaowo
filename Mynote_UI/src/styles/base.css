@@ -104,6 +104,33 @@ button {
   );
 }
 
+/* 编辑区纸面：设置预览与书写页共用，图片上垫一层纸色保证正文可读 */
+.editor-paper {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--paper-page);
+}
+
+.editor-paper--image {
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
+.editor-paper--image::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--paper-page) 78%, transparent);
+}
+
+.editor-paper--image > * {
+  position: relative;
+  z-index: 1;
+}
+
 /* ---------- 原子类 ---------- */
 .card {
   background: var(--paper-surface);

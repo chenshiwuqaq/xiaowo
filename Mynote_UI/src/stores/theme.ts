@@ -7,6 +7,9 @@ export type PatternKey = 'none' | 'dot' | 'grid' | 'star' | 'cloud' | 'ruled'
 /** 吉祥物：小窝的陪伴角色，空状态与 AI 思考时出现 */
 export type MascotKey = 'lantern' | 'bird' | 'nest' | 'none'
 
+/** 笔记编辑区字体：只作用于正文，不改变界面按钮与菜单 */
+export type EditorFontKey = 'sans' | 'serif' | 'kai' | 'round' | 'mono'
+
 /**
  * 主题状态。
  *
@@ -39,11 +42,20 @@ export const useThemeStore = defineStore('theme', () => {
     { key: 'cloud', name: '云朵', pattern: 'cloud', tint: 'var(--brand-soft)' },
   ]
 
+  const EDITOR_FONTS: { key: EditorFontKey; name: string; desc: string; stack: string }[] = [
+    { key: 'sans', name: '清晰黑体', desc: '默认，利落易读', stack: 'var(--font-sans)' },
+    { key: 'serif', name: '纸感宋体', desc: '像读一本书', stack: 'var(--font-serif)' },
+    { key: 'kai', name: '手写楷体', desc: '落笔更温和', stack: 'var(--font-kai)' },
+    { key: 'round', name: '圆润手账', desc: '轻松不紧绷', stack: 'var(--font-round)' },
+    { key: 'mono', name: '等宽笔记', desc: '对齐更工整', stack: 'var(--font-mono)' },
+  ]
+
   const brand = ref('#C06A46')
   const mode = ref<'light' | 'dark'>('light')
   const pattern = ref<PatternKey>('none')
   const pageBg = ref<string>('paper')
   const customBgUrl = ref<string>('')
+  const editorFont = ref<EditorFontKey>('sans')
   const mascot = ref<MascotKey>('lantern')
   const radius = ref<number>(16)
   const particle = ref<boolean>(true)
@@ -57,6 +69,7 @@ export const useThemeStore = defineStore('theme', () => {
         pattern: pattern.value,
         pageBg: pageBg.value,
         customBgUrl: customBgUrl.value,
+        editorFont: editorFont.value,
         mascot: mascot.value,
         radius: radius.value,
         particle: particle.value,
@@ -74,6 +87,7 @@ export const useThemeStore = defineStore('theme', () => {
         pattern: PatternKey
         pageBg: string
         customBgUrl: string
+        editorFont: EditorFontKey
         mascot: MascotKey
         radius: number
         particle: boolean
@@ -83,6 +97,9 @@ export const useThemeStore = defineStore('theme', () => {
       if (saved.pattern) pattern.value = saved.pattern
       if (saved.pageBg) pageBg.value = saved.pageBg
       if (typeof saved.customBgUrl === 'string') customBgUrl.value = saved.customBgUrl
+      if (typeof saved.editorFont === 'string' && EDITOR_FONTS.some((item) => item.key === saved.editorFont)) {
+        editorFont.value = saved.editorFont as EditorFontKey
+      }
       if (saved.mascot) mascot.value = saved.mascot
       if (typeof saved.radius === 'number') radius.value = saved.radius
       if (typeof saved.particle === 'boolean') particle.value = saved.particle
@@ -96,8 +113,13 @@ export const useThemeStore = defineStore('theme', () => {
     const root = document.documentElement
     root.style.setProperty('--brand-base', brand.value)
     root.style.setProperty('--r-lg', `${radius.value}px`)
+    root.style.setProperty('--editor-font-family', editorFontStack())
     root.dataset.theme = mode.value
     persist()
+  }
+
+  function editorFontStack() {
+    return EDITOR_FONTS.find((item) => item.key === editorFont.value)?.stack ?? 'var(--font-sans)'
   }
 
   /** 后端设置 → 本地主题（登录时调用；后端为空字段时不覆盖本地选择） */
@@ -106,9 +128,13 @@ export const useThemeStore = defineStore('theme', () => {
     themeMode?: string | null
     noteBg?: string | null
     fontSize?: number | null
+    editorFont?: string | null
   }) {
     if (settings.themeColor) brand.value = settings.themeColor
     if (settings.themeMode === 'light' || settings.themeMode === 'dark') mode.value = settings.themeMode
+    if (typeof settings.editorFont === 'string' && EDITOR_FONTS.some((item) => item.key === settings.editorFont)) {
+      editorFont.value = settings.editorFont as EditorFontKey
+    }
     if (settings.noteBg) {
       // noteBg 既可能是图案 key，也可能是自定义图片路径
       if (settings.noteBg.startsWith('/upload/') || /^https?:/.test(settings.noteBg)) {
@@ -131,6 +157,7 @@ export const useThemeStore = defineStore('theme', () => {
       themeColor: brand.value,
       themeMode: mode.value,
       noteBg: pageBg.value === 'custom' && customBgUrl.value ? customBgUrl.value : pageBg.value,
+      editorFont: editorFont.value,
     }
   }
 
@@ -144,7 +171,19 @@ export const useThemeStore = defineStore('theme', () => {
       : {},
   )
 
-  watch([brand, mode, pattern, pageBg, customBgUrl, mascot, radius, particle], persist, { deep: true })
+  const editorHasImage = computed(() => pageBg.value === 'custom' && Boolean(customBgUrl.value))
+
+  const editorBackgroundStyle = computed(() =>
+    editorHasImage.value ? { backgroundImage: `url(${customBgUrl.value})` } : {},
+  )
+
+  const editorFontStackComputed = computed(() => editorFontStack())
+
+  const editorFontName = computed(
+    () => EDITOR_FONTS.find((item) => item.key === editorFont.value)?.name ?? EDITOR_FONTS[0]?.name ?? '清晰黑体',
+  )
+
+  watch([brand, mode, pattern, pageBg, customBgUrl, editorFont, mascot, radius, particle], persist, { deep: true })
 
   restore()
   apply()
@@ -152,11 +191,13 @@ export const useThemeStore = defineStore('theme', () => {
   return {
     PRESETS,
     PAGE_BGS,
+    EDITOR_FONTS,
     brand,
     mode,
     pattern,
     pageBg,
     customBgUrl,
+    editorFont,
     mascot,
     radius,
     particle,
@@ -166,5 +207,9 @@ export const useThemeStore = defineStore('theme', () => {
     toServerPayload,
     currentPatternClass,
     pageBackgroundStyle,
+    editorHasImage,
+    editorBackgroundStyle,
+    editorFontStack: editorFontStackComputed,
+    editorFontName,
   }
 })

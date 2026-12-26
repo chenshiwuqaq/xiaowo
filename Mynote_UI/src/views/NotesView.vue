@@ -1000,7 +1000,11 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
         </div>
 
         <div class="work__body" :class="{ 'work__body--ai': aiOpen }">
-          <div class="work__editor">
+          <div
+            class="work__editor editor-paper"
+            :class="[theme.currentPatternClass, { 'editor-paper--image': theme.editorHasImage }]"
+            :style="theme.editorBackgroundStyle"
+          >
             <NoteEditor
               :key="notes.current.id"
               ref="editorRef"

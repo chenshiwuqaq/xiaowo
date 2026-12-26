@@ -337,6 +337,7 @@ onBeforeUnmount(() => {
   height: 100%;
   min-height: 0;
   position: relative;
+  z-index: 1;
 }
 
 .editor-host {
@@ -365,13 +366,20 @@ onBeforeUnmount(() => {
 .editor-host :deep(.vditor-wysiwyg pre.vditor-reset) {
   padding: var(--sp-4) var(--sp-3) !important;
   color: var(--ink);
-  font-family: var(--font-sans);
+  font-family: var(--editor-font-family, var(--font-sans));
+  /* Vditor 默认给正文区铺不透明底色，会盖住编辑区纸面与自定义背景图 */
+  background-color: transparent !important;
+}
+
+.editor-host :deep(.vditor-sv),
+.editor-host :deep(.vditor-sv textarea) {
+  color: var(--ink);
+  font-family: var(--editor-font-family, var(--font-sans));
+  background-color: transparent !important;
 }
 
 .editor-host :deep(.vditor-sv) {
   padding: var(--sp-4) var(--sp-3);
-  color: var(--ink);
-  font-family: var(--font-sans);
 }
 
 .editor-host :deep(.vditor-sv .vditor-outline),

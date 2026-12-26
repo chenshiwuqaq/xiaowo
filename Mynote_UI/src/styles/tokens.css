@@ -69,8 +69,10 @@
   --font-round: 'Yuanti SC', 'YouYuan', 'PingFang SC', 'Microsoft YaHei', sans-serif;
   --font-mono: 'SFMono-Regular', Consolas, 'JetBrains Mono', 'Courier New', monospace;
   --font-serif: 'Songti SC', 'SimSun', 'Noto Serif CJK SC', serif;
+  --font-kai: 'Kaiti SC', 'KaiTi', 'STKaiti', 'Songti SC', serif;
 
-  /* ---------- 编辑器正文字号（用户可设 12~24） ---------- */
+  /* ---------- 编辑器正文（用户可设字体与 12~24 字号） ---------- */
+  --editor-font-family: var(--font-sans);
   --editor-font-size: 16px;
 
   /* ---------- 动效时长 ---------- */

@@ -65,6 +65,11 @@ public class UserVO {
     private String noteBg;
 
     /**
+     * 笔记编辑区字体标识
+     */
+    private String editorFont;
+
+    /**
      * 天气城市
      */
     private String weatherCity;

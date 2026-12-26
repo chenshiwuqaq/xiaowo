@@ -19,7 +19,7 @@ const sections: { key: SectionKey; title: string; desc: string }[] = [
   { key: 'profile', title: '基础信息', desc: '头像、昵称与联系方式' },
   { key: 'growth', title: '成长与头衔', desc: '等级、经验与头衔佩戴' },
   { key: 'password', title: '安全', desc: '修改登录密码' },
-  { key: 'appearance', title: '外观主题', desc: '主色、书页与陪伴小兽' },
+  { key: 'appearance', title: '外观主题', desc: '主色、编辑区与陪伴小兽' },
   { key: 'writing', title: '书写习惯', desc: '天气城市、字数目标与正文字号' },
   { key: 'ai', title: 'AI 模型', desc: '服务商、密钥与连通测试' },
 ]

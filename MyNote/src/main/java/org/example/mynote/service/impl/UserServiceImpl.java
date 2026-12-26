@@ -120,6 +120,9 @@ public class UserServiceImpl implements UserService {
         if (dto.getFontSize() < FONT_SIZE_MIN || dto.getFontSize() > FONT_SIZE_MAX) {
             throw new BizException("字号须在 " + FONT_SIZE_MIN + "~" + FONT_SIZE_MAX + " 之间");
         }
+        if (dto.getEditorFont() != null && !AccountPreferences.EDITOR_FONTS.contains(dto.getEditorFont())) {
+            throw new BizException("不支持的编辑区字体");
+        }
         UserDO user = lockCurrentUser();
         user.setThemeColor(dto.getThemeColor());
         user.setThemeMode(dto.getThemeMode());
@@ -128,6 +131,7 @@ public class UserServiceImpl implements UserService {
         user.setDailyGoal(dto.getDailyGoal());
         user.setFontSize(dto.getFontSize());
         preferences.merge(user, dto);
+        account.mergeEditorFont(user, dto.getEditorFont());
         user.setUpdateTime(LocalDateTime.now());
         return toVO(userDAO.save(user));
     }
@@ -194,6 +198,7 @@ public class UserServiceImpl implements UserService {
         vo.setThemeColor(user.getThemeColor());
         vo.setThemeMode(user.getThemeMode());
         vo.setNoteBg(user.getNoteBg());
+        vo.setEditorFont(account.editorFont(user.getAiFeatureMap()));
         vo.setWeatherCity(user.getWeatherCity());
         vo.setDailyGoal(user.getDailyGoal());
         vo.setFontSize(user.getFontSize());

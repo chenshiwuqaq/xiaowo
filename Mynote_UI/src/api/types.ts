@@ -40,6 +40,7 @@ export interface UserProfile {
   themeColor?: string | null
   themeMode?: 'light' | 'dark' | null
   noteBg?: string | null
+  editorFont?: 'sans' | 'serif' | 'kai' | 'round' | 'mono' | null
   weatherCity?: string | null
   dailyGoal?: number | null
   fontSize?: number | null

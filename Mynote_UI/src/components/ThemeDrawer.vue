@@ -23,7 +23,17 @@ const router = useRouter()
 
 /** 改动即时生效：theme store 的 watch 只负责落盘，这里补上"改值即写 CSS 变量" */
 watch(
-  () => [theme.brand, theme.mode, theme.pattern, theme.pageBg, theme.customBgUrl, theme.mascot, theme.radius, theme.particle],
+  () => [
+    theme.brand,
+    theme.mode,
+    theme.pattern,
+    theme.pageBg,
+    theme.customBgUrl,
+    theme.editorFont,
+    theme.mascot,
+    theme.radius,
+    theme.particle,
+  ],
   () => theme.apply(),
 )
 
@@ -148,9 +158,10 @@ function gotoFullSettings() {
             </div>
           </div>
 
-          <!-- 书页背景 -->
+          <!-- 编辑区背景 -->
           <div class="group">
-            <h3 class="group__title">书页背景</h3>
+            <h3 class="group__title">编辑区背景</h3>
+            <p class="muted tiny">铺在书写页正文背后，也作为页面氛围底图；图片会垫一层纸色。</p>
             <div class="bg-grid">
               <button
                 v-for="bg in theme.PAGE_BGS"
@@ -163,7 +174,7 @@ function gotoFullSettings() {
                 <span class="bg-item__swatch" :class="`pattern-${bg.pattern}`" :style="{ backgroundColor: bg.tint }"></span>
                 <span class="bg-item__name">{{ bg.name }}</span>
               </button>
-              <button type="button" class="bg-item" :disabled="bgUploading" @click="pickCustomBg">
+              <button type="button" class="bg-item" :class="{ 'bg-item--active': theme.pageBg === 'custom' }" :disabled="bgUploading" @click="pickCustomBg">
                 <span class="bg-item__swatch bg-item__swatch--upload">{{ bgUploading ? '上传中' : '＋' }}</span>
                 <span class="bg-item__name">自定义</span>
               </button>

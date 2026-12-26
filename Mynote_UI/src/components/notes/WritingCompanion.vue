@@ -108,14 +108,22 @@ async function preview(text: string, pos: Caret) {
   const { rect } = pos
   if (rect.top < bounds.top || rect.bottom > bounds.bottom) return cancel()
   suggestion.value = text
-  ghostStyle.value = { visibility: 'hidden', whiteSpace: 'pre', fontSize: getComputedStyle(pos.root).fontSize }
+  ghostStyle.value = {
+    visibility: 'hidden',
+    whiteSpace: 'pre',
+    fontSize: getComputedStyle(pos.root).fontSize,
+    fontFamily: getComputedStyle(pos.root).fontFamily,
+  }
   await nextTick()
   const el = ghost.value
   if (!el || !current()) return cancel()
   if (pos.inline && rect.right + el.scrollWidth + 16 < bounds.right) {
     ghostStyle.value = {
       left: rect.right - box.left + 1 + 'px', top: rect.top - box.top + 'px',
-      lineHeight: rect.height + 'px', fontSize: getComputedStyle(pos.root).fontSize, whiteSpace: 'pre',
+      lineHeight: rect.height + 'px',
+      fontSize: getComputedStyle(pos.root).fontSize,
+      fontFamily: getComputedStyle(pos.root).fontFamily,
+      whiteSpace: 'pre',
     }
   } else {
     ghostStyle.value = { visibility: 'hidden' }
@@ -346,7 +354,8 @@ defineExpose({ cancel })
   max-width: min(360px, 96%); overflow-wrap: anywhere; white-space: pre-wrap;
 }
 .ghost.inline {
-  padding: 0; border: 0; background: transparent; box-shadow: none; font-family: var(--font-sans);
+  padding: 0; border: 0; background: transparent; box-shadow: none;
+  font-family: var(--editor-font-family, var(--font-sans));
   color: color-mix(in srgb, var(--ink) 53%, transparent); max-width: none;
 }
 </style>

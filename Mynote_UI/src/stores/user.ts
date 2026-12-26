@@ -100,6 +100,7 @@ export const useUserStore = defineStore('user', () => {
       themeMode: profile.value.themeMode,
       noteBg: profile.value.noteBg,
       fontSize: profile.value.fontSize,
+      editorFont: profile.value.editorFont,
     })
   }
 
@@ -118,6 +119,7 @@ export const useUserStore = defineStore('user', () => {
     themeColor?: string
     themeMode?: string
     noteBg?: string
+    editorFont?: string
     weatherCity?: string
     dailyGoal?: number
     fontSize?: number
@@ -133,6 +135,7 @@ export const useUserStore = defineStore('user', () => {
       themeColor: payload.themeColor ?? current?.themeColor ?? '#C06A46',
       themeMode: payload.themeMode ?? current?.themeMode ?? 'light',
       noteBg: payload.noteBg ?? current?.noteBg ?? 'paper',
+      editorFont: payload.editorFont,
       weatherCity: payload.weatherCity ?? current?.weatherCity ?? '杭州',
       dailyGoal: payload.dailyGoal ?? current?.dailyGoal ?? 1000,
       fontSize: payload.fontSize ?? current?.fontSize ?? 16,

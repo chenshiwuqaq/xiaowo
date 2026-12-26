@@ -34,7 +34,17 @@ function explain(error: unknown): string {
 
 /** 主题 store 的 watch 只负责落盘；这里补上"改值即生效"的一环 */
 watch(
-  () => [theme.brand, theme.mode, theme.pattern, theme.pageBg, theme.customBgUrl, theme.mascot, theme.radius, theme.particle],
+  () => [
+    theme.brand,
+    theme.mode,
+    theme.pattern,
+    theme.pageBg,
+    theme.customBgUrl,
+    theme.editorFont,
+    theme.mascot,
+    theme.radius,
+    theme.particle,
+  ],
   () => theme.apply(),
 )
 
@@ -190,9 +200,33 @@ async function saveToAccount() {
 
     <hr class="divider" />
 
-    <!-- 书页背景 -->
+    <!-- 编辑区字体 -->
     <div class="group">
-      <h3 class="group__title">书页背景</h3>
+      <h3 class="group__title">编辑区字体</h3>
+      <p class="muted tiny">只改变书写页正文的字体，界面的按钮和菜单不受影响。</p>
+      <div class="font-grid" role="group" aria-label="编辑区字体">
+        <button
+          v-for="font in theme.EDITOR_FONTS"
+          :key="font.key"
+          type="button"
+          class="font-item"
+          :class="{ 'font-item--active': theme.editorFont === font.key }"
+          :aria-pressed="theme.editorFont === font.key"
+          @click="theme.editorFont = font.key"
+        >
+          <span class="font-item__sample" :style="{ fontFamily: font.stack }" aria-hidden="true">永 Aa</span>
+          <span class="font-item__name">{{ font.name }}</span>
+          <span class="font-item__desc muted">{{ font.desc }}</span>
+        </button>
+      </div>
+    </div>
+
+    <hr class="divider" />
+
+    <!-- 编辑区背景 -->
+    <div class="group">
+      <h3 class="group__title">编辑区背景</h3>
+      <p class="muted tiny">选一款底纹，或上传一张喜欢的图片铺在正文背后；它也会作为小窝的氛围底图，图片上会垫一层纸色，保证字迹清楚。</p>
       <div class="bg-grid">
         <button
           v-for="bg in theme.PAGE_BGS"
@@ -205,7 +239,13 @@ async function saveToAccount() {
           <span class="bg-item__swatch" :class="`pattern-${bg.pattern}`" :style="{ backgroundColor: bg.tint }"></span>
           <span class="bg-item__name">{{ bg.name }}</span>
         </button>
-        <button type="button" class="bg-item" :disabled="bgUploading" @click="pickCustomBg">
+        <button
+          type="button"
+          class="bg-item"
+          :class="{ 'bg-item--active': theme.pageBg === 'custom' }"
+          :disabled="bgUploading"
+          @click="pickCustomBg"
+        >
           <span class="bg-item__swatch bg-item__swatch--upload">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
               <path d="M12 16.5V7.5M8.5 11L12 7.5l3.5 3.5" />
@@ -217,6 +257,7 @@ async function saveToAccount() {
         </button>
       </div>
       <input ref="bgInput" type="file" accept="image/png,image/jpeg,image/webp" hidden @change="onBgPicked" />
+      <p class="muted tiny bg-hint">支持 PNG / JPG / WebP，3MB 以内。</p>
 
       <div v-if="theme.pageBg === 'custom' && theme.customBgUrl" class="custom-row">
         <span class="chip chip--brand">当前使用自定义图片</span>
@@ -224,9 +265,18 @@ async function saveToAccount() {
         <button type="button" class="btn btn--sm btn--ghost" @click="clearCustomBg">换回预设</button>
       </div>
 
-      <div class="bg-preview" :class="theme.currentPatternClass" :style="theme.pageBackgroundStyle" aria-hidden="true">
-        <span class="bg-preview__line"></span>
-        <span class="bg-preview__line bg-preview__line--short"></span>
+      <div
+        class="editor-preview editor-paper"
+        :class="[theme.currentPatternClass, { 'editor-paper--image': theme.editorHasImage }]"
+        :style="theme.editorBackgroundStyle"
+        aria-hidden="true"
+      >
+        <div class="editor-preview__inner">
+          <span class="editor-preview__meta">预览 · {{ theme.editorFontName }}</span>
+          <p class="editor-preview__text" :style="{ fontFamily: theme.editorFontStack }">
+            窗外的雨落在梧桐叶上，笔尖也跟着慢了下来。
+          </p>
+        </div>
       </div>
     </div>
 
@@ -465,7 +515,64 @@ async function saveToAccount() {
   box-shadow: var(--sh-1);
 }
 
-/* 书页背景 */
+/* 编辑区字体 */
+.font-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(118px, 1fr));
+  gap: 10px;
+  margin-top: var(--sp-3);
+}
+
+.font-item {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  padding: 10px 8px;
+  border: 1px solid var(--paper-line);
+  border-radius: var(--r-md);
+  background: var(--paper-surface);
+  color: var(--ink-2);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.font-item:hover {
+  border-color: var(--brand-line);
+}
+
+.font-item--active {
+  border-color: var(--brand-base);
+  box-shadow: 0 0 0 2px var(--brand-soft-strong);
+  color: var(--brand-text);
+}
+
+.font-item__sample {
+  font-size: 24px;
+  line-height: 1.35;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.font-item--active .font-item__sample {
+  color: var(--brand-text);
+}
+
+.font-item__name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.font-item__desc {
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+/* 编辑区背景 */
 .bg-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
@@ -522,8 +629,13 @@ async function saveToAccount() {
   font-size: 11px;
 }
 
+.bg-hint {
+  margin-top: 6px;
+}
+
 .custom-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-3);
   margin-top: var(--sp-3);
@@ -537,27 +649,33 @@ async function saveToAccount() {
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 180px;
 }
 
-.bg-preview {
+.editor-preview {
   margin-top: var(--sp-4);
   border: 1px solid var(--paper-line);
   border-radius: var(--r-md);
-  background-color: var(--paper-surface);
+  overflow: hidden;
+}
+
+.editor-preview__inner {
   padding: var(--sp-4);
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 
-.bg-preview__line {
-  height: 8px;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--ink-4) 35%, transparent);
+.editor-preview__meta {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--ink-3);
 }
 
-.bg-preview__line--short {
-  width: 60%;
+.editor-preview__text {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.85;
+  word-break: break-word;
 }
 
 /* 圆角 */

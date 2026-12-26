@@ -66,6 +66,7 @@ export const userApi = {
     themeColor?: string
     themeMode?: string
     noteBg?: string
+    editorFont?: string
     weatherCity?: string
     dailyGoal?: number
     fontSize?: number

@@ -144,6 +144,21 @@ class MyNoteApplicationTests {
     }
 
     @Test
+    void editorFontPersistsWithoutDroppingAiPreferences() throws Exception {
+        var dto = settings();
+        dto.setEditorFont("serif");
+        profiles.updateSettings(dto);
+        assertEquals("serif", profiles.getProfile().getEditorFont());
+        var saved = json.readTree(profiles.getProfile().getAiFeatureMap());
+        assertTrue(saved.path("1").path("references").asBoolean());
+        assertFalse(saved.has("editorFont"));
+        profiles.updateSettings(settings());
+        assertEquals("serif", profiles.getProfile().getEditorFont());
+        dto.setEditorFont("unsupported");
+        assertThrows(BizException.class, () -> profiles.updateSettings(dto));
+    }
+
+    @Test
     void predictionUsesOnlyCurrentDraftAndRejectsUnownedNotes() {
         var draft = new AiCompletionDTO(noteId, "临时标题", 3, "还剩", "放学了", null, 4L);
         assertThrows(BizException.class, () -> ai.completion(createUser(), draft));

@@ -8,7 +8,7 @@ import lombok.Data;
 /**
  * 用户设置更新入参。
  *
- * <p>只包含契约允许的六个显示/习惯类字段，account、status、avatar 均不在其中——
+ * <p>只包含契约允许的显示/习惯类字段，account、status、avatar 均不在其中——
  * 设置接口不应该改动账号或账号状态。数值型字段（dailyGoal、fontSize）这里只做非空校验，
  * 具体范围校验放在 Service 里抛 BizException，以便给出中文区间提示；
  * 若改用 @Min/@Max，越界会被参数校验拦成统一提示，达不到写清范围的要求。</p>
@@ -38,6 +38,12 @@ public class SettingsDTO {
     @NotBlank(message = "笔记背景不能为空")
     @Size(max = 255, message = "笔记背景长度不能超过255个字符")
     private String noteBg;
+
+    /**
+     * 笔记编辑区字体标识：sans / serif / kai / round / mono，可空（不提交时保持原值）
+     */
+    @Size(max = 20, message = "字体标识长度不能超过20个字符")
+    private String editorFont;
 
     /**
      * 天气城市
