@@ -34,6 +34,8 @@ import { renderMarkdown } from '@/utils/markdown'
 const props = defineProps<{
   noteId: number | null
   pendingSave: boolean
+  quickOpen: boolean
+  reviewing: boolean
   testingExtension?: number
   enabledTools: string[]
   selection: string
@@ -46,6 +48,7 @@ const emit = defineEmits<{
   insert: [text: string, pluginResult?: boolean]
   rewrite: [preview: RewritePreview, action: 'polish' | 'expand' | 'shrink']
   'rewrite-start': []
+  'rewrite-end': []
   openSettings: []
 }>()
 
@@ -90,6 +93,9 @@ let generation = 0
 let confirming = false
 function invalidateResults() {
   generation++
+  if (busyRewrite.value) emit('rewrite-end')
+  busyRewrite.value = false
+  busyAction.value = null
   resumeTicket.value = ''
   if (confirming) ElMessageBox.close()
   answer.value = undefined
@@ -98,7 +104,7 @@ function invalidateResults() {
 onBeforeUnmount(invalidateResults)
 
 function modelLabel(): string {
-  if (props.model) return props.providerName ? `${props.providerName} · ${props.model}` : props.model
+  if (props.model) return '默认 · ' + (props.providerName ? `${props.providerName} · ${props.model}` : props.model)
   return '未配置模型'
 }
 
@@ -185,16 +191,21 @@ async function doRewrite(action: 'polish' | 'expand' | 'shrink') {
     ElMessage.warning('先在编辑器里选中要修改的文字，再点润色 / 扩写 / 缩写')
     return
   }
+  if (busyRewrite.value || props.reviewing) return
+  const revision = generation
   busyRewrite.value = true
   emit('rewrite-start')
   try {
     const preview = await aiApi.rewrite({ noteId: props.noteId, action, selection: props.selection })
     // 改写建议交给书写页在编辑器里内联展示，而不是堆在面板里
-    emit('rewrite', preview, action)
+    if (revision === generation) emit('rewrite', preview, action)
   } catch (error) {
-    ElMessage.error(explain(error))
+    if (revision === generation) ElMessage.error(explain(error))
   } finally {
-    busyRewrite.value = false
+    if (revision === generation) {
+      busyRewrite.value = false
+      emit('rewrite-end')
+    }
   }
 }
 
@@ -208,31 +219,34 @@ const ACTION_LABELS: Record<string, string> = {
   ending: '写结尾',
 }
 
-async function doAction(action: string) {
+async function doAction(action: string, instruction?: string) {
   if (props.noteId == null) {
     ElMessage.warning('先打开一篇笔记')
     return
   }
+  if (busyAction.value) return
+  const revision = generation
   actionText.value = null
   busyAction.value = action
   try {
     const result = await aiApi.action({
       noteId: props.noteId,
       action,
-      selection: props.selection || undefined,
+      instruction,
+      selection: instruction ? undefined : props.selection || undefined,
       sessionId: sessionId.value ?? undefined,
     })
-    actionText.value = { action, text: result.text, model: result.model }
+    if (revision === generation) actionText.value = { action, text: result.text, model: result.model }
   } catch (error) {
-    ElMessage.error(explain(error))
+    if (revision === generation) ElMessage.error(explain(error))
   } finally {
-    busyAction.value = null
+    if (revision === generation) busyAction.value = null
   }
 }
 
 function insertAction() {
   if (!actionText.value) return
-  emit('insert', actionText.value.text)
+  emit('insert', actionText.value.text, true)
   actionText.value = null
 }
 
@@ -416,13 +430,16 @@ async function loadSuggestions(previous?: string[]) {
     return
   }
   try {
-    suggestions.value = await aiApi.suggest({
+    const revision = generation
+    const result = await aiApi.suggest({
       noteId: props.noteId,
       selection: props.selection || undefined,
       previous,
     })
-  } catch {
+    if (revision === generation) suggestions.value = result
+  } catch (error) {
     suggestions.value = null
+    if (error instanceof Error && error.message.includes('重新选择')) ElMessage.warning(error.message)
   }
 }
 
@@ -464,7 +481,7 @@ function resizeInput() {
 }
 
 onMounted(async () => {
-  await Promise.all([loadSessions(), loadSuggestions(), loadTools()])
+  await Promise.all([loadSessions(), props.quickOpen ? null : loadSuggestions(), loadTools()])
 })
 
 // 切换笔记时重置面板状态并刷新建议
@@ -481,7 +498,21 @@ watch(
 
 watch(input, () => nextTick(resizeInput))
 
-defineExpose({ setQuestion })
+function openTools() {
+  activeTab.value = 'tools'
+  if (!suggestions.value) void loadSuggestions()
+}
+
+function quickAction(key: string, instruction?: string) {
+  if (key === 'chat') return fillQuestion(input.value)
+  if (key === 'plugins') { activeTab.value = 'plugins'; return }
+  if (key === 'tools') return openTools()
+  activeTab.value = 'tools'
+  if (key === 'continue') void doAction(key, instruction)
+  if (key === 'polish' || key === 'expand' || key === 'shrink') void doRewrite(key)
+}
+
+defineExpose({ setQuestion, quickAction })
 </script>
 
 <template>
@@ -509,7 +540,7 @@ defineExpose({ setQuestion })
     <div class="ai__layout">
       <!-- 侧边栏导航：切换主区域内容 -->
       <nav class="ai__nav">
-        <button type="button" class="ai__nav-item" :class="{ 'is-active': activeTab === 'tools' }" @click="activeTab = 'tools'">
+        <button type="button" class="ai__nav-item" :class="{ 'is-active': activeTab === 'tools' }" @click="openTools">
           <span class="ai__nav-label">工具</span>
         </button>
         <button type="button" class="ai__nav-item" :class="{ 'is-active': activeTab === 'plugins' }" @click="activeTab = 'plugins'">
@@ -547,9 +578,9 @@ defineExpose({ setQuestion })
           <div class="ai__section">
             <p class="ai__label muted">改写（先选中文字）</p>
             <div class="ai__actions">
-              <button type="button" class="btn btn--sm" :disabled="busyRewrite" @click="doRewrite('polish')">润色</button>
-              <button type="button" class="btn btn--sm" :disabled="busyRewrite" @click="doRewrite('expand')">扩写</button>
-              <button type="button" class="btn btn--sm" :disabled="busyRewrite" @click="doRewrite('shrink')">缩写</button>
+              <button type="button" class="btn btn--sm" :disabled="busyRewrite || reviewing" @click="doRewrite('polish')">润色</button>
+              <button type="button" class="btn btn--sm" :disabled="busyRewrite || reviewing" @click="doRewrite('expand')">扩写</button>
+              <button type="button" class="btn btn--sm" :disabled="busyRewrite || reviewing" @click="doRewrite('shrink')">缩写</button>
             </div>
           </div>
 
@@ -561,7 +592,7 @@ defineExpose({ setQuestion })
                 :key="action"
                 type="button"
                 class="btn btn--sm"
-                :disabled="busyAction === action"
+                :disabled="!!busyAction"
                 @click="doAction(action)"
               >
                 {{ busyAction === action ? '…' : label }}

@@ -1,5 +1,6 @@
 package org.example.mynote.service.impl;
 
+import org.example.mynote.ai.AiPreferences;
 import org.example.mynote.common.BizException;
 import org.example.mynote.common.ResultCode;
 import org.example.mynote.common.UserContext;
@@ -50,7 +51,10 @@ public class UserServiceImpl implements UserService {
 
     private final PasswordEncoder passwordEncoder;
 
-    public UserServiceImpl(UserDAO userDAO, PasswordEncoder passwordEncoder) {
+    private final AiPreferences preferences;
+
+    public UserServiceImpl(AiPreferences preferences, UserDAO userDAO, PasswordEncoder passwordEncoder) {
+        this.preferences = preferences;
         this.userDAO = userDAO;
         this.passwordEncoder = passwordEncoder;
     }
@@ -115,9 +119,7 @@ public class UserServiceImpl implements UserService {
         user.setWeatherCity(dto.getWeatherCity());
         user.setDailyGoal(dto.getDailyGoal());
         user.setFontSize(dto.getFontSize());
-        if (dto.getAiFeatureMap() != null) {
-            user.setAiFeatureMap(dto.getAiFeatureMap());
-        }
+        preferences.merge(user, dto);
         user.setUpdateTime(LocalDateTime.now());
         return toVO(userDAO.save(user));
     }

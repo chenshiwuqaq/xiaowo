@@ -34,4 +34,7 @@ public class AiApplyDTO implements Serializable {
     @NotBlank(message = "新文本为空，无法替换")
     private String revised;
 
+    /** 编辑器选区对应的 Markdown UTF-16 起始位置，旧客户端可省略。 */
+    private Integer offset;
+
 }

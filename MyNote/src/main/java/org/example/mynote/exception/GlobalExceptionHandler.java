@@ -68,7 +68,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public Result<Void> handleNotReadable(HttpMessageNotReadableException e) {
-        log.info("请求体解析失败: {}", e.getMessage());
+        log.info("请求体解析失败");
         return Result.fail(ResultCode.PARAM_ERROR.getCode(), "请求内容格式不正确，请检查提交的数据");
     }
 

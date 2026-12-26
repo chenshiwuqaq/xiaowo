@@ -12,7 +12,7 @@ import AppSelect from '@/components/common/AppSelect.vue'
  * 配合 Vditor 的 v-model 做脏标记与防抖自动保存；Ctrl+S 手动保存。
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { aiApi, diagramApi, folderApi, noteApi } from '@/api'
 import { initMermaid, renderMermaid } from '@/utils/mermaid'
 import type { Diagram, FolderNode, RewritePreview } from '@/api/types'
@@ -101,7 +101,7 @@ onBeforeUnmount(() => {
   if (searchTimer) clearTimeout(searchTimer)
   if (autoSaveTimer) clearTimeout(autoSaveTimer)
   // 离开页面（如点小窝切换路由）时若还有未保存的改动，立即落库，避免正文在防抖触发前被丢弃
-  if (notes.dirty && notes.current?.id) {
+  if (!pendingSave && notes.dirty && notes.current?.id) {
     void saveCurrent().catch(() => undefined)
   }
 })
@@ -109,65 +109,115 @@ onBeforeUnmount(() => {
 // ---------- 笔记打开 / 新建 ----------
 function syncFromCurrent() {
   const cur = notes.current
-  programmaticSync = true
   editorContent.value = cur?.content ?? ''
   titleRef.value = cur?.title ?? ''
   noteTypeRef.value = cur?.noteType ?? 4
   tagNamesRef.value = (cur?.tags ?? []).map((t) => t.name)
-  nextTick(() => {
-    programmaticSync = false
-  })
 }
 
-// 插件的选区只属于当前笔记，即使两篇笔记的正文相同也不能复用。
-watch(() => notes.current?.id, () => notes.setSelection(''), { flush: 'sync' })
-
-async function openNote(id: number) {
-  if (notes.dirty && notes.current?.id) {
-    await saveCurrent().catch(() => undefined)
-  }
-  showTrash.value = false
-  await notes.openNote(id)
+watch(() => notes.current?.id, () => {
+  clearTimeout(autoSaveTimer)
+  notes.setSelection('')
   syncFromCurrent()
+  cancelRewrite()
+}, { flush: 'sync' })
+
+const switching = ref(false)
+const applying = ref(false)
+async function switchTo(load: () => Promise<unknown>) {
+  if (switching.value || applying.value) return
+  editorRef.value?.cancel()
+  switching.value = true
+  try {
+    if (!await flushChanges()) return
+    await load()
+    syncFromCurrent()
+    showTrash.value = false
+  } finally {
+    switching.value = false
+  }
+}
+
+// 快速连点时串行打开，只保留最后一次目标，避免慢响应覆盖新笔记。
+let queuedOpen: number | undefined
+let opening = false
+async function openNote(id: number) {
+  queuedOpen = id
+  if (opening) return
+  opening = true
+  try {
+    while (queuedOpen != null) {
+      const next = queuedOpen
+      queuedOpen = undefined
+      await switchTo(() => notes.openNote(next))
+    }
+  } finally {
+    opening = false
+  }
 }
 
 async function createNote(folderId?: number, noteType?: number) {
-  if (notes.dirty && notes.current?.id) {
-    await saveCurrent().catch(() => undefined)
-  }
-  const created = await notes.createNote({ folderId, noteType })
-  if (created) {
-    syncFromCurrent()
-    showTrash.value = false
-  }
+  await switchTo(() => notes.createNote({ folderId, noteType }))
 }
 
 // ---------- 保存（防抖自动 + Ctrl+S 手动） ----------
-let programmaticSync = false
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
+let pendingSave: Promise<boolean> | undefined
 
-watch(editorContent, () => {
-  if (programmaticSync) return
+function edited() {
+  if (!notes.current) return
   notes.markDirty()
-  if (autoSaveTimer) clearTimeout(autoSaveTimer)
-  autoSaveTimer = setTimeout(() => {
-    void saveCurrent().catch(() => undefined)
-  }, 1800)
+  clearTimeout(autoSaveTimer)
+  autoSaveTimer = setTimeout(() => void saveCurrent(false), 3000)
+}
+
+async function flushChanges() {
+  editorRef.value?.sync()
+  if (pendingSave && !await pendingSave) return false
+  return !notes.dirty || saveCurrent(false)
+}
+
+onBeforeRouteLeave(async () => {
+  if (applying.value || switching.value) return false
+  editorRef.value?.cancel()
+  switching.value = true
+  try {
+    return await flushChanges()
+  } finally {
+    switching.value = false
+  }
 })
 
-async function saveCurrent() {
-  if (!notes.current?.id) return
+async function saveCurrent(manual = true): Promise<boolean> {
+  if (!notes.current?.id) return true
+  editorRef.value?.sync()
+  clearTimeout(autoSaveTimer)
+  while (pendingSave) {
+    if (!await pendingSave) return false
+    if (!notes.dirty) return true
+  }
+  pendingSave = persist(manual)
+  try {
+    return await pendingSave
+  } finally {
+    pendingSave = undefined
+  }
+}
+
+async function persist(manual: boolean) {
   try {
     await notes.saveCurrent({
       title: titleRef.value.trim() || undefined,
       content: editorContent.value,
       noteType: noteTypeRef.value,
-      tagNames: tagNamesRef.value,
+      tagNames: [...tagNamesRef.value],
       snapshot: true,
     })
-    ElMessage.success('已保存')
+    if (manual) ElMessage.success('已保存')
+    return true
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '保存失败')
+    return false
   }
 }
 
@@ -321,7 +371,7 @@ function saveBlob(blob: Blob, filename: string) {
 
 async function exportOne(format: 'md' | 'txt') {
   exportMenuOpen.value = false
-  if (!notes.current?.id) return
+  if (!notes.current?.id || !await flushChanges()) return
   try {
     const { blob, filename } = await noteApi.exportOne(notes.current.id, format)
     saveBlob(blob, filename)
@@ -467,19 +517,11 @@ async function removeDiagram(d: Diagram) {
 // ---------- AI 面板 ----------
 function onInsert(text: string, pluginResult = false) {
   editorRef.value?.insertText(text, pluginResult)
-  notes.markDirty()
 }
 
 function onApplied(detail: import('@/api/types').NoteDetail) {
   notes.adoptDetail(detail)
-  programmaticSync = true
-  editorContent.value = detail.content
-  titleRef.value = detail.title
-  noteTypeRef.value = detail.noteType
-  tagNamesRef.value = (detail.tags ?? []).map((t) => t.name)
-  nextTick(() => {
-    programmaticSync = false
-  })
+  syncFromCurrent()
 }
 
 function gotoAiSettings() {
@@ -591,11 +633,37 @@ const rewriteDiff = computed<DiffSeg[]>(() => {
   return diffChars(rewritePreview.value.original, rewritePreview.value.revised)
 })
 
+const quickOpen = ref(false)
+const rewriting = ref(false)
+let locked: { noteId: number; content: string; offset?: number } | undefined
+async function quickAction(key: string, instruction?: string) {
+  const id = notes.current?.id
+  if (!aiOpen.value) quickOpen.value = true
+  aiOpen.value = true
+  await nextTick()
+  if (id === notes.current?.id) aiPanelRef.value?.quickAction(key, instruction)
+}
+
 function onRewriteStart() {
-  editorRef.value?.highlightRewriteSelection()
+  if (!notes.current) return
+  const editor = editorRef.value
+  editor?.sync()
+  locked = { noteId: notes.current.id, content: editorContent.value, offset: editor?.selectionOffset(notes.selection) }
+  rewriting.value = true
+  editor?.highlightRewriteSelection()
+}
+
+function onRewriteEnd() {
+  rewriting.value = false
+  if (!rewritePreview.value) cancelRewrite()
 }
 
 function onRewritePreview(preview: RewritePreview, action: 'polish' | 'expand' | 'shrink') {
+  editorRef.value?.sync()
+  if (locked?.noteId !== notes.current?.id || locked?.content !== editorContent.value) {
+    ElMessage.info('原文已变化，请重新选择要改写的文字')
+    return
+  }
   rewritePreview.value = preview
   rewriteAction.value = action
   rewriteOffset.value = { x: 0, y: 0 }
@@ -603,29 +671,32 @@ function onRewritePreview(preview: RewritePreview, action: 'polish' | 'expand' |
 }
 
 function cancelRewrite() {
+  locked = undefined
   rewritePreview.value = null
   editorRef.value?.clearRewriteHighlight()
 }
 
 async function applyRewrite() {
-  if (!rewritePreview.value || !notes.current?.id) return
   const preview = rewritePreview.value
+  if (!preview || applying.value || switching.value) return
+  editorRef.value?.sync()
+  if (!locked || locked.offset == null || locked.noteId !== notes.current?.id || locked.content !== editorContent.value) {
+    ElMessage.warning('选区已变动或无法准确定位，请重新选择原文')
+    return
+  }
+  const { noteId, offset } = locked
+  applying.value = true
   try {
-    // 先落盘当前内容：等待期间用户可能改过笔记其它地方，落盘后后端才能按"原文"精确定位替换
-    if (notes.dirty) {
-      await notes.saveCurrent({ content: editorContent.value })
-    }
-    const detail = await aiApi.applyRewrite({
-      noteId: notes.current.id,
-      original: preview.original,
-      revised: preview.revised,
-    })
+    if (!await flushChanges()) return
+    const detail = await aiApi.applyRewrite({ noteId, offset, original: preview.original, revised: preview.revised })
+    if (notes.current?.id !== noteId) return
     ElMessage.success('已覆盖正文')
     onApplied(detail)
-    rewritePreview.value = null
-    editorRef.value?.clearRewriteHighlight()
+    cancelRewrite()
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '覆盖失败')
+  } finally {
+    applying.value = false
   }
 }
 
@@ -902,7 +973,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
             <span v-if="notes.saving" class="muted">保存中…</span>
             <span v-else-if="notes.dirty" class="muted">有改动</span>
             <span v-else class="muted ok">{{ notes.lastSavedAt ? `已保存 ${notes.lastSavedAt}` : '' }}</span>
-            <button type="button" class="btn btn--sm btn--primary" :disabled="notes.saving" @click="saveCurrent">保存</button>
+            <button type="button" class="btn btn--sm btn--primary" :disabled="notes.saving" @click="saveCurrent()">保存</button>
           </div>
           <div class="work__export">
             <button type="button" class="btn btn--sm" @click="exportMenuOpen = !exportMenuOpen">导出 ▾</button>
@@ -911,7 +982,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
               <button type="button" class="export-menu__item" @click="exportOne('txt')">纯文本 (.txt)</button>
             </div>
           </div>
-          <button type="button" class="btn btn--sm btn--ai" :class="{ 'is-on': aiOpen }" @click="aiOpen = !aiOpen">✨ AI 助手</button>
+          <button type="button" class="btn btn--sm btn--ai" :class="{ 'is-on': aiOpen }" @click="quickOpen = false; aiOpen = !aiOpen">✨ AI 助手</button>
         </div>
 
         <div class="work__tags" v-if="tagNamesRef.length || true">
@@ -931,7 +1002,16 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
         <div class="work__body" :class="{ 'work__body--ai': aiOpen }">
           <div class="work__editor">
             <NoteEditor
+              :key="notes.current.id"
               ref="editorRef"
+              :note-id="notes.current.id"
+              :title="titleRef"
+              :note-type="noteTypeRef"
+              :blocked="!!rewritePreview || switching || rewriting"
+              :disabled="switching || applying"
+              :configured="notes.aiConfigured"
+              @edited="edited"
+              @action="quickAction"
               v-model="editorContent"
               :font-size="fontSize"
               @selection="notes.setSelection"
@@ -992,8 +1072,8 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
                   </button>
                 </div>
                 <div class="rewrite-inline__foot">
-                  <button type="button" class="btn btn--sm btn--ghost" @click="cancelRewrite">取消</button>
-                  <button type="button" class="btn btn--sm btn--primary" @click="applyRewrite">确认覆盖</button>
+                  <button type="button" class="btn btn--sm btn--ghost" @click="cancelRewrite" :disabled="applying">取消</button>
+                  <button type="button" class="btn btn--sm btn--primary" @click="applyRewrite" :disabled="applying">确认覆盖</button>
                 </div>
               </template>
             </div>
@@ -1012,7 +1092,10 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
             :provider-name="notes.aiStatus?.providerName ?? null"
             @insert="onInsert"
             @rewrite="onRewritePreview"
+            :quick-open="quickOpen"
+            :reviewing="!!rewritePreview || switching || applying"
             @rewrite-start="onRewriteStart"
+            @rewrite-end="onRewriteEnd"
             @open-settings="gotoAiSettings"
           />
         </div>

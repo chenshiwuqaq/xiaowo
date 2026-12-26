@@ -63,4 +63,11 @@ public class SettingsDTO {
      */
     @Size(max = 2000, message = "AI 功能配置长度不能超过2000个字符")
     private String aiFeatureMap;
+
+    private Boolean aiToolbar;
+    private Boolean aiAutomatic;
+
+    /** 仅更新提交的功能，null 表示恢复跟随默认模型。 */
+    @Size(max = 16)
+    private java.util.Map<String, Long> featureModels;
 }

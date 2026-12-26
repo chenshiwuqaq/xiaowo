@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { aiPreferences, notifyPreferences } from '@/utils/aiPreferences'
 import { useRouter } from 'vue-router'
 import { aiToolApi } from '@/api'
 import { getCode } from '@/api/http'
@@ -39,6 +40,7 @@ const dailyGoal = ref<number | string>(2000)
 const fontSize = ref(16)
 const saving = ref(false)
 const featureMap = ref<Record<number, NoteTypeFeatureFlags>>(parseAiFeatureMap(null))
+const companion = ref(aiPreferences())
 const plugins = ref<AiTool[]>([])
 
 function fillFromProfile() {
@@ -47,6 +49,7 @@ function fillFromProfile() {
   weatherCity.value = p.weatherCity ?? ''
   dailyGoal.value = typeof p.dailyGoal === 'number' ? p.dailyGoal : 2000
   fontSize.value = typeof p.fontSize === 'number' ? clampFont(p.fontSize) : 16
+  companion.value = aiPreferences(p.aiFeatureMap)
   featureMap.value = parseAiFeatureMap(p.aiFeatureMap)
 }
 
@@ -105,8 +108,11 @@ async function save() {
       weatherCity: city,
       dailyGoal: Math.round(goal),
       fontSize: font,
+      aiToolbar: companion.value.toolbar,
+      aiAutomatic: companion.value.automatic,
       aiFeatureMap: serializeAiFeatureMap(featureMap.value),
     })
+    notifyPreferences()
     say('ok', '书写习惯已保存')
   } catch (error) {
     const code = getCode(error)
@@ -146,6 +152,13 @@ async function save() {
           窗外的雨落在梧桐叶上，笔尖也跟着慢了下来。
         </div>
         <span class="field-row__hint muted">拖动即可预览。</span>
+      </div>
+
+      <div class="field-row">
+        <span class="field-row__label">AI 伴写</span>
+        <label class="feature-check"><input v-model="companion.toolbar" type="checkbox" />悬停或选中文字时显示快捷栏</label>
+        <label class="feature-check"><input v-model="companion.automatic" type="checkbox" />停笔或输入标点后自动「猜你想写」</label>
+        <span class="field-row__hint muted">开启自动预测后，标题和光标附近的未保存草稿也会发给所选模型服务商，可能产生 API 费用。按 Tab 采纳，Esc 忽略。桌面端按 Alt + / 可手动打开快捷栏。</span>
       </div>
 
       <div class="field-row">

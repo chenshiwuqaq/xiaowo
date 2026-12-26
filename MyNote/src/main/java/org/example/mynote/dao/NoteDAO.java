@@ -30,6 +30,8 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
      */
     NoteDO findFirstByIdAndUserId(Long id, Long userId);
 
+    boolean existsByIdAndUserIdAndDeletedFalse(Long id, Long userId);
+
     /**
      * 按 id 集合与用户批量查询，用于多篇笔记生成逻辑图。
      *

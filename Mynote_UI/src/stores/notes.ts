@@ -78,6 +78,7 @@ export const useNotesStore = defineStore('notes', () => {
   const loadingDetail = ref(false)
   const saving = ref(false)
   const dirty = ref(false)
+  let editVersion = 0
   const lastSavedAt = ref<string>('')
   const saveError = ref<string>('')
 
@@ -154,12 +155,15 @@ export const useNotesStore = defineStore('notes', () => {
   /** 保存当前笔记。snapshot 让后端在覆盖前留一份历史版本 */
   async function saveCurrent(payload: { title?: string; content: string; noteType?: number; tagNames?: string[]; snapshot?: boolean }) {
     if (!current.value?.id) return null
+    const id = current.value.id
+    const version = editVersion
     saving.value = true
     saveError.value = ''
     try {
-      const updated = await noteApi.update(current.value.id, payload)
+      const updated = await noteApi.update(id, payload)
+      if (current.value?.id !== id) return updated
       current.value = updated
-      dirty.value = false
+      dirty.value = version !== editVersion
       lastSavedAt.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
       await loadNotes({ silent: true })
       return updated
@@ -203,6 +207,7 @@ export const useNotesStore = defineStore('notes', () => {
   }
 
   function markDirty() {
+    editVersion++
     dirty.value = true
   }
 

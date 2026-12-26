@@ -82,7 +82,7 @@ public class WritingAgent {
     private Answer run(Long user, Request task, Pause pause) {
         var note = notes.findFirstByIdAndUserId(task.noteId(), user);
         if (note == null || Boolean.TRUE.equals(note.getDeleted())) throw new BizException(ResultCode.NOT_FOUND);
-        var model = configs.currentRuntime(user);
+        var model = configs.forFeature(user, "agent");
         if (model == null) throw new BizException(ResultCode.AI_NOT_CONFIGURED);
         Map<String,AiToolVO> available = new LinkedHashMap<>();
         for (var tool : registry.listActive(user)) {

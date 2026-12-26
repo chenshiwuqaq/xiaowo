@@ -1,5 +1,6 @@
 package org.example.mynote.service;
 
+import org.example.mynote.dto.AiCompletionDTO;
 import org.example.mynote.dto.AiActionDTO;
 import org.example.mynote.dto.AiApplyDTO;
 import org.example.mynote.dto.AiChatDTO;
@@ -22,6 +23,8 @@ import java.util.List;
  * @author MyNote
  */
 public interface AiService {
+
+    String completion(Long userId, AiCompletionDTO dto);
 
     /**
      * 助手可用状态与能力清单。

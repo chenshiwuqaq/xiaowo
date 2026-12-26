@@ -93,6 +93,9 @@ export const useUserStore = defineStore('user', () => {
     dailyGoal?: number
     fontSize?: number
     aiFeatureMap?: string
+    featureModels?: Record<string, number | null>
+    aiAutomatic?: boolean
+    aiToolbar?: boolean
   }) {
     // 后端 /user/settings 是全量更新，六个字段都必须齐发；各设置分区只传自己负责的字段，
     // 这里用当前 profile 补齐其余字段，避免只传主题三件套时被参数校验拦截
@@ -104,7 +107,10 @@ export const useUserStore = defineStore('user', () => {
       weatherCity: payload.weatherCity ?? current?.weatherCity ?? '杭州',
       dailyGoal: payload.dailyGoal ?? current?.dailyGoal ?? 1000,
       fontSize: payload.fontSize ?? current?.fontSize ?? 16,
-      aiFeatureMap: payload.aiFeatureMap ?? current?.aiFeatureMap ?? '',
+      aiFeatureMap: payload.aiFeatureMap,
+      aiAutomatic: payload.aiAutomatic,
+      aiToolbar: payload.aiToolbar,
+      featureModels: payload.featureModels,
     }
     profile.value = await userApi.updateSettings(merged)
     return profile.value

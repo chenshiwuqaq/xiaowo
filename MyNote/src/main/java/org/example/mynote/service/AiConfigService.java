@@ -57,6 +57,8 @@ public interface AiConfigService {
      */
     AiRuntimeConfig currentRuntime(Long userId);
 
+    AiRuntimeConfig forFeature(Long userId, String feature);
+
     /**
      * 是否已经具备调用模型的能力。
      *

@@ -63,4 +63,6 @@ public class AiConfigSaveDTO implements Serializable {
      */
     private Boolean defaultConfig;
 
+    private Boolean enabled;
+
 }

@@ -3,6 +3,7 @@ package org.example.mynote.controller;
 import jakarta.validation.Valid;
 import org.example.mynote.common.Result;
 import org.example.mynote.common.UserContext;
+import org.example.mynote.dto.AiCompletionDTO;
 import org.example.mynote.dto.AiActionDTO;
 import org.example.mynote.dto.AiApplyDTO;
 import org.example.mynote.dto.AiBindRefDTO;
@@ -84,6 +85,11 @@ public class AiController {
     @PostMapping("/chat/stream")
     public SseEmitter chatStream(@Valid @RequestBody AiChatDTO dto) {
         return aiService.chatStream(UserContext.require(), dto);
+    }
+
+    @PostMapping("/completion")
+    public Result<String> completion(@Valid @RequestBody AiCompletionDTO dto) {
+        return Result.ok(aiService.completion(UserContext.require(), dto));
     }
 
     /**

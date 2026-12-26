@@ -2,6 +2,7 @@ package org.example.mynote.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.mynote.ai.AiRuntimeConfig;
+import org.example.mynote.ai.AiPreferences;
 import org.example.mynote.ai.NoteContextBuilder;
 import org.example.mynote.ai.OpenAiClient;
 import org.example.mynote.ai.PromptLibrary;
@@ -11,6 +12,7 @@ import org.example.mynote.common.ResultCode;
 import org.example.mynote.dao.AiMessageDAO;
 import org.example.mynote.dao.AiSessionDAO;
 import org.example.mynote.dao.NoteDAO;
+import org.example.mynote.dto.AiCompletionDTO;
 import org.example.mynote.dto.AiActionDTO;
 import org.example.mynote.dto.AiApplyDTO;
 import org.example.mynote.dto.AiChatDTO;
@@ -91,7 +93,7 @@ public class AiServiceImpl implements AiService {
     private static final List<String> OFFLINE_SCENES = Arrays.asList("knowledge", "references", "diagram",
             "suggest");
 
-    private static final List<String> ONLINE_SCENES = Arrays.asList("chat", "polish", "expand", "shrink",
+    private static final List<String> ONLINE_SCENES = Arrays.asList("completion", "agent", "chat", "polish", "expand", "shrink",
             "continue", "title", "summary", "name", "consistency", "ending");
 
     private final AiConfigService aiConfigService;
@@ -141,7 +143,7 @@ public class AiServiceImpl implements AiService {
 
     @Override
     public SseEmitter chatStream(Long userId, AiChatDTO dto) {
-        AiRuntimeConfig runtime = requireRuntime(userId);
+        AiRuntimeConfig runtime = requireRuntime(userId, "chat");
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MILLIS);
         NoteContextBuilder.Context context = contextBuilder.build(userId, dto.getNoteId());
         List<OpenAiClient.Message> messages = buildChatMessages(userId, dto, context);
@@ -181,9 +183,29 @@ public class AiServiceImpl implements AiService {
         return emitter;
     }
 
+    // 客户端取消请求时，上游模型可能仍在生成。避免同一个用户重复计费。
+    private final java.util.Set<Long> predicting = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    @Override
+    public String completion(Long userId, AiCompletionDTO dto) {
+        if (!predicting.add(userId)) throw new BizException("上一次预测尚未结束，请稍后再试");
+        try {
+            var messages = contextBuilder.completion(userId, dto);
+            String text = openAiClient.complete(requireRuntime(userId, "completion"), messages).strip();
+            if (text.isEmpty() || text.equals("[SKIP]") || text.equals(dto.previous())
+                    || text.codePointCount(0, text.length()) > 60 || text.contains("```")
+                    || text.chars().anyMatch(Character::isISOControl)
+                    || dto.before().endsWith(text) || dto.after().startsWith(text)) return "";
+            return text;
+        } finally {
+            predicting.remove(userId);
+        }
+    }
+
     @Override
     public AiActionVO action(Long userId, AiActionDTO dto) {
-        AiRuntimeConfig runtime = requireRuntime(userId);
+        if (!AiPreferences.ACTIONS.contains(dto.getAction())) throw new BizException("不支持的写作动作");
+        AiRuntimeConfig runtime = requireRuntime(userId, dto.getAction());
         NoteContextBuilder.Context context = contextBuilder.build(userId, dto.getNoteId());
         if (context.isEmpty()) {
             throw new BizException("这篇笔记还没有内容，助手无从下手");
@@ -202,9 +224,10 @@ public class AiServiceImpl implements AiService {
 
     @Override
     public RewriteVO rewrite(Long userId, AiRewriteDTO dto) {
-        AiRuntimeConfig runtime = requireRuntime(userId);
-        NoteContextBuilder.Context context = contextBuilder.build(userId, dto.getNoteId());
         String action = normalizeRewriteAction(dto.getAction());
+        AiRuntimeConfig runtime = requireRuntime(userId, action);
+        NoteContextBuilder.Context context = contextBuilder.build(userId, dto.getNoteId());
+        if (context.isEmpty()) throw new BizException(ResultCode.NOT_FOUND);
         StringBuilder prompt = new StringBuilder(512);
         prompt.append(PromptLibrary.contextBlock(context.getNoteBlock()));
         prompt.append(PromptLibrary.selectionBlock(dto.getSelection()));
@@ -243,7 +266,13 @@ public class AiServiceImpl implements AiService {
             throw new BizException(ResultCode.NOT_FOUND);
         }
         String content = note.getContent() == null ? "" : note.getContent();
-        int[] loc = locateOriginal(content, dto.getOriginal());
+        Integer offset = dto.getOffset();
+        int[] loc;
+        if (offset == null) {
+            loc = locateOriginal(content, dto.getOriginal());
+        } else {
+            loc = content.startsWith(dto.getOriginal(), offset) ? new int[]{offset, dto.getOriginal().length()} : null;
+        }
         if (loc == null) {
             throw new BizException("笔记里已经找不到这段原文了（可能你刚改过它），"
                     + "请把新文本手动粘贴过去，助手不做盲覆盖");
@@ -251,6 +280,7 @@ public class AiServiceImpl implements AiService {
         String replaced = content.substring(0, loc[0]) + dto.getRevised()
                 + content.substring(loc[0] + loc[1]);
         NoteUpdateDTO update = new NoteUpdateDTO();
+        update.setTitle(note.getTitle());
         update.setContent(replaced);
         update.setSnapshot(true);
         update.setSnapshotSource(Constants.HISTORY_SOURCE_AI);
@@ -265,7 +295,7 @@ public class AiServiceImpl implements AiService {
         SuggestVO vo = new SuggestVO();
         NoteContextBuilder.Context context = contextBuilder.build(userId, dto.getNoteId());
         vo.setMode(context.getMode());
-        AiRuntimeConfig runtime = aiConfigService.currentRuntime(userId);
+        AiRuntimeConfig runtime = aiConfigService.forFeature(userId, "suggest");
         if (runtime != null && !context.isEmpty()) {
             try {
                 List<OpenAiClient.Message> messages = new ArrayList<>(2);
@@ -483,8 +513,8 @@ public class AiServiceImpl implements AiService {
      * @param userId 用户 id
      * @return 运行时配置
      */
-    private AiRuntimeConfig requireRuntime(Long userId) {
-        AiRuntimeConfig runtime = aiConfigService.currentRuntime(userId);
+    private AiRuntimeConfig requireRuntime(Long userId, String feature) {
+        AiRuntimeConfig runtime = aiConfigService.forFeature(userId, feature);
         if (runtime == null) {
             throw new BizException(ResultCode.AI_NOT_CONFIGURED);
         }

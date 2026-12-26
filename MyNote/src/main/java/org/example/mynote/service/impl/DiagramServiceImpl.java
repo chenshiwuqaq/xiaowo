@@ -262,7 +262,7 @@ public class DiagramServiceImpl implements DiagramService {
      * @return 净化后的源码或 null
      */
     private String renderByModel(Long userId, List<NoteDO> notes, String type) {
-        AiRuntimeConfig runtime = aiConfigService.currentRuntime(userId);
+        AiRuntimeConfig runtime = aiConfigService.forFeature(userId, "diagram");
         if (runtime == null) {
             return null;
         }

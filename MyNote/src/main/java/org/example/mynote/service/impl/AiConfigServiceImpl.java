@@ -2,9 +2,11 @@ package org.example.mynote.service.impl;
 
 import org.example.mynote.ai.AiRuntimeConfig;
 import org.example.mynote.ai.OpenAiClient;
+import org.example.mynote.ai.AiPreferences;
 import org.example.mynote.common.BizException;
 import org.example.mynote.common.ResultCode;
 import org.example.mynote.dao.AiConfigDAO;
+import org.example.mynote.dao.UserDAO;
 import org.example.mynote.dto.AiConfigSaveDTO;
 import org.example.mynote.dto.AiTestDTO;
 import org.example.mynote.entity.AiConfigDO;
@@ -53,7 +55,14 @@ public class AiConfigServiceImpl implements AiConfigService {
 
     private final OpenAiClient openAiClient;
 
-    public AiConfigServiceImpl(AiConfigDAO aiConfigDAO, AesUtil aesUtil, OpenAiClient openAiClient) {
+    private final AiPreferences preferences;
+
+    private final UserDAO users;
+
+    public AiConfigServiceImpl(AiPreferences preferences, UserDAO users,
+                               AiConfigDAO aiConfigDAO, AesUtil aesUtil, OpenAiClient openAiClient) {
+        this.preferences = preferences;
+        this.users = users;
         this.aiConfigDAO = aiConfigDAO;
         this.aesUtil = aesUtil;
         this.openAiClient = openAiClient;
@@ -95,6 +104,7 @@ public class AiConfigServiceImpl implements AiConfigService {
         entity.setTemperature(dto.getTemperature() == null ? new BigDecimal("0.70") : dto.getTemperature());
         entity.setMaxTokens(dto.getMaxTokens() == null || dto.getMaxTokens() <= 0 ? 2048 : dto.getMaxTokens());
         entity.setUpdateTime(LocalDateTime.now());
+        if (dto.getEnabled() != null) entity.setEnabled(dto.getEnabled());
         if (entity.getEnabled() == null) {
             entity.setEnabled(Boolean.TRUE);
         }
@@ -107,7 +117,7 @@ public class AiConfigServiceImpl implements AiConfigService {
 
         AiConfigDO saved = aiConfigDAO.save(entity);
         // 首个配置自动成为默认，省掉一次"保存后再点设为默认"的操作
-        if (Boolean.TRUE.equals(saved.getDefaultConfig()) || (isNew && noDefaultYet(userId))) {
+        if (isNew && Boolean.TRUE.equals(saved.getEnabled()) && noDefaultYet(userId)) {
             aiConfigDAO.clearDefault(userId);
             saved.setDefaultConfig(true);
             aiConfigDAO.save(saved);
@@ -152,6 +162,22 @@ public class AiConfigServiceImpl implements AiConfigService {
             }
             config = fallback;
         }
+        return runtime(config);
+    }
+
+    @Override
+    public AiRuntimeConfig forFeature(Long userId, String feature) {
+        var user = users.findById(userId).orElseThrow(() -> new BizException(ResultCode.NOT_FOUND));
+        Long id = preferences.modelId(user.getAiFeatureMap(), feature);
+        if (id == null) return currentRuntime(userId);
+        var config = aiConfigDAO.findFirstByIdAndUserId(id, userId);
+        if (config == null || !Boolean.TRUE.equals(config.getEnabled())) throw AiPreferences.unavailable();
+        var chosen = runtime(config);
+        if (chosen == null) throw AiPreferences.unavailable();
+        return chosen;
+    }
+
+    private AiRuntimeConfig runtime(AiConfigDO config) {
         String plain = aesUtil.decrypt(config.getApiKey());
         if (plain == null || plain.isEmpty()) {
             return null;

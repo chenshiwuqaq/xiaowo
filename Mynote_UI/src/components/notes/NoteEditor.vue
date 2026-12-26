@@ -12,7 +12,9 @@
 import Vditor from 'vditor'
 // Vditor v4 的 UMD 包不会自动注入样式，必须手动引入，否则工具栏/下拉菜单会无样式堆叠
 import 'vditor/dist/index.css'
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import WritingCompanion from './WritingCompanion.vue'
+import { editorRange, insertPlain, markdownOffset, surface } from './editorPosition'
+import { onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
 import { fileApi } from '@/api'
 import { useThemeStore } from '@/stores/theme'
 
@@ -21,6 +23,11 @@ type EditorMode = 'ir' | 'wysiwyg' | 'sv'
 const props = withDefaults(
   defineProps<{
     modelValue: string
+    noteId: number
+    title: string
+    noteType: number
+    blocked: boolean
+    configured: boolean
     mode?: EditorMode
     placeholder?: string
     fontSize?: number
@@ -37,6 +44,8 @@ const props = withDefaults(
 const emit = defineEmits<{
   'update:modelValue': [value: string]
   selection: [text: string]
+  action: [key: string, instruction?: string]
+  edited: []
   ready: []
   /** Ctrl+S 交给父级处理保存，编辑器自己不发请求 */
   save: []
@@ -47,8 +56,35 @@ const theme = useThemeStore()
 const holder = ref<HTMLDivElement | null>(null)
 const editorId = 'mynote-vditor-holder'
 let instance: Vditor | null = null
+const readyEditor = shallowRef<Vditor>()
+const companion = ref<InstanceType<typeof WritingCompanion>>()
+let lastValue = ''
+let composing = false
+
+let pendingInput = false
+function sync(value = instance?.getValue()) {
+  if (!instance || syncing || composing || value == null) return
+  if (value !== lastValue) {
+    lastValue = value
+    emit('update:modelValue', value)
+    // 工具栏、撤销和程序插入可能不派发原生 input。
+    if (!pendingInput) emit('edited')
+  }
+  pendingInput = false
+}
+
+function onInput(event?: Event) {
+  // 原生 input 当即重置计时，Markdown 序列化仍走 Vditor 的防抖回调。
+  if (composing || !instance || (event && event.target !== surface(instance))) return
+  pendingInput = true
+  emit('edited')
+}
+function endComposition() {
+  composing = false
+  queueMicrotask(onInput)
+}
 /** ready 之前的赋值先缓存，ready 后一次性补上 */
-let pendingValue: string | null = null
+let pendingValue: string | null = props.modelValue
 let syncing = false
 
 /** 工具栏：常用 Markdown 能力 + 内置模式切换，精简到单行可容纳，避免折行吞掉正文 */
@@ -136,22 +172,26 @@ function buildOptions(): any {
         editor.setValue(pendingValue)
         pendingValue = null
       }
-      if (props.disabled && editor) editor.disabled()
+      if (!editor) return
+      lastValue = editor.getValue()
+      readyEditor.value = editor
+      if (props.disabled) editor.disabled()
       applyFontScale()
       emit('ready')
     },
     input: (value: string) => {
-      emitSelection()
-      if (syncing) return
-      emit('update:modelValue', value)
+      sync(value)
     },
     blur: (value: string) => {
+      sync(value)
       emit('blur', value)
-      emitSelection()
     },
     keydown: (event: KeyboardEvent) => {
+      if (!composing && (event.ctrlKey || event.metaKey) && ['z', 'y'].includes(event.key.toLowerCase())) {
+        queueMicrotask(() => sync())
+      }
       const saveCombo = (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's'
-      if (saveCombo) {
+      if (saveCombo && !composing) {
         event.preventDefault()
         emit('save')
       }
@@ -182,13 +222,12 @@ function applyFontScale() {
 let selectionRange: Range | null = null
 
 function emitSelection() {
-  const text = instance?.getSelection?.() ?? ''
+  if (!instance || document.activeElement !== surface(instance)) return
+  const text = instance.getSelection() ?? ''
   emit('selection', text)
   // 记录当前浏览器选区，供改写时高亮"正在处理的段落"
-  const sel = window.getSelection()
-  if (sel && sel.rangeCount > 0 && sel.toString().trim()) {
-    selectionRange = sel.getRangeAt(0).cloneRange()
-  }
+  const root = surface(instance)
+  selectionRange = root && text.trim() ? editorRange(root)?.cloneRange() ?? null : null
 }
 
 /** 高亮当前选中段落（用 CSS Custom Highlight，不侵入编辑器 DOM） */
@@ -222,9 +261,12 @@ watch(
       pendingValue = value
       return
     }
-    if (instance.getValue() === value) return
+    if (lastValue === value) return
+    pendingInput = false
+    companion.value?.cancel()
     syncing = true
     instance.setValue(value ?? '')
+    lastValue = instance.getValue()
     syncing = false
     applyFontScale()
   },
@@ -255,13 +297,15 @@ defineExpose({
   getSelection: () => instance?.getSelection?.() ?? '',
   insertText: (text: string, pluginResult = false) => {
     // Vditor inserts HTML in rich editing modes. Treat plugin replies as text.
-    if (pluginResult && instance && instance.getCurrentMode() !== 'sv') {
-      const node = document.createElement('span')
-      node.textContent = text
-      instance.insertValue(node.innerHTML)
-    } else instance?.insertValue(text)
+    if (!instance || props.disabled) return
+    if (pluginResult) insertPlain(instance, text)
+    else instance.insertValue(text)
+    sync()
   },
   isReady: () => Boolean(instance),
+  sync,
+  cancel: () => companion.value?.cancel(),
+  selectionOffset: (text: string) => instance ? markdownOffset(instance, text, selectionRange) : undefined,
   highlightRewriteSelection,
   clearRewriteHighlight,
 })
@@ -280,7 +324,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="editor-shell">
-    <div ref="holder" class="editor-host" @pointerup="emitSelection" @keyup="emitSelection" />
+    <div ref="holder" class="editor-host" @pointerup="emitSelection" @keyup="emitSelection"
+      @compositionstart.capture="composing = true" @compositionend="endComposition" @input="onInput" />
+    <WritingCompanion v-if="readyEditor" ref="companion" :editor="readyEditor" :note-id="noteId"
+      :title="title" :note-type="noteType" :blocked="blocked || disabled" :configured="configured"
+      @action="(key, instruction) => emit('action', key, instruction)" @selection="emitSelection" @changed="sync()" />
   </div>
 </template>
 
@@ -292,7 +340,7 @@ onBeforeUnmount(() => {
 }
 
 .editor-host {
-  height: 100%;
+  height: calc(100% - var(--companion-space, 0px)) !important;
 }
 
 /* 让编辑器融进纸面，而不是顶着一块白色控件 */

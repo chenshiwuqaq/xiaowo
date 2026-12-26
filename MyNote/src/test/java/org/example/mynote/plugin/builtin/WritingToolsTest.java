@@ -68,7 +68,7 @@ class WritingToolsTest {
         assertThrows(BizException.class, () -> registry.run(1L, run));
         run.setNoteId(4L);
         assertThrows(BizException.class, () -> registry.run(2L, run));
-        when(models.currentRuntime(2L)).thenReturn(new AiRuntimeConfig("test","mock","",null,null,"test"));
+        when(models.forFeature(2L, "agent")).thenReturn(new AiRuntimeConfig("test","mock","",null,null,"test"));
         when(llm.chatOnce(any(), anyList(), any())).thenReturn("{\"tool\":\"user:agenda\"}",
                 "{\"answer\":\"ok\"}", "{\"tool\":\"user:unknown\"}");
         var agent = new WritingAgent(registry, models, llm, notes, json);

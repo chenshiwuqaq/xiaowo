@@ -253,6 +253,7 @@ public class AuthServiceImpl implements AuthService {
         vo.setWeatherCity(user.getWeatherCity());
         vo.setDailyGoal(user.getDailyGoal());
         vo.setFontSize(user.getFontSize());
+        vo.setAiFeatureMap(user.getAiFeatureMap());
         vo.setCreateTime(user.getCreateTime());
         return vo;
     }

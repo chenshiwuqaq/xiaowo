@@ -66,6 +66,9 @@ export const userApi = {
     dailyGoal?: number
     fontSize?: number
     aiFeatureMap?: string
+    featureModels?: Record<string, number | null>
+    aiAutomatic?: boolean
+    aiToolbar?: boolean
   }) => put<UserProfile>('/user/settings', data),
   changePassword: (data: { oldPassword: string; newPassword: string }) =>
     put<void>('/user/password', data),
@@ -168,6 +171,9 @@ export const homeApi = {
 
 /** AI 助手接口 */
 export const aiApi = {
+  completion: (data: {
+    noteId: number; title: string; noteType: number; before: string; after: string; version: number; previous?: string
+  }, signal: AbortSignal) => post<string>('/ai/completion', data, { signal, timeout: 9500 }),
   status: () => get<AiStatus>('/ai/status'),
   // 同步调用模型的接口耗时可能超过默认 30s（后端读超时 120s），这里单独放宽到 130s
   suggest: (data: { noteId: number; selection?: string; previous?: string[] }) =>
@@ -176,7 +182,7 @@ export const aiApi = {
     post<{ action: string; text: string; model: string }>('/ai/action', data, { timeout: 130000 }),
   rewrite: (data: { noteId: number; action: string; selection: string; instruction?: string }) =>
     post<RewritePreview>('/ai/rewrite', data, { timeout: 130000 }),
-  applyRewrite: (data: { noteId: number; original: string; revised: string }) =>
+  applyRewrite: (data: { noteId: number; original: string; revised: string; offset: number }) =>
     post<NoteDetail>('/ai/apply-rewrite', data),
   knowledge: (noteId: number, selection?: string) =>
     get<KnowledgeResult>('/ai/knowledge', { noteId, selection: selection || undefined }),

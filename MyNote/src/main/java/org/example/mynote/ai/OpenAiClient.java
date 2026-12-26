@@ -107,23 +107,38 @@ public class OpenAiClient {
      * @return 模型输出文本
      */
     public String chatOnce(AiRuntimeConfig config, List<Message> messages, Duration timeout) {
+        return requestOnce(config, messages, timeout, false);
+    }
+
+    /** 预测不记录上游错误原文（可能回显草稿），也允许无候选。 */
+    public String complete(AiRuntimeConfig config, List<Message> messages) {
+        int tokens = config.getMaxTokens() == null ? 128 : Math.min(config.getMaxTokens(), 128);
+        var limited = new AiRuntimeConfig(config.getBaseUrl(), config.getModelName(), config.getApiKey(),
+                config.getTemperature(), tokens, config.getProviderName());
+        return requestOnce(limited, messages, Duration.ofSeconds(8), true);
+    }
+
+    private String requestOnce(AiRuntimeConfig config, List<Message> messages, Duration timeout, boolean prediction) {
         String body = buildRequestBody(config, messages, false);
         HttpRequest request = buildRequest(config, body, timeout);
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() / 100 != 2) {
+                if (prediction) throw new BizException(ResultCode.AI_CALL_FAILED, "预测模型不可用，请检查模型配置");
                 log.warn("AI 调用失败 status={} body={}", response.statusCode(), response.body());
                 throw new BizException(ResultCode.AI_CALL_FAILED, friendlyError(response.statusCode(), response.body()));
             }
             JsonNode root = objectMapper.readTree(response.body());
             JsonNode content = root.path("choices").path(0).path("message").path("content");
             if (content.isMissingNode() || content.isNull() || content.asText().isBlank()) {
+                if (prediction) return "";
                 throw new BizException(ResultCode.AI_CALL_FAILED, "模型返回了空内容，请重试");
             }
             return content.asText().trim();
         } catch (BizException e) {
             throw e;
         } catch (Exception e) {
+            if (prediction) throw new BizException(ResultCode.AI_CALL_FAILED, "预测超时或模型暂时不可用");
             log.error("AI 调用异常", e);
             throw new BizException(ResultCode.AI_CALL_FAILED, "调用模型失败：" + e.getMessage());
         }

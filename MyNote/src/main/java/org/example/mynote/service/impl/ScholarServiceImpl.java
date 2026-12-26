@@ -488,7 +488,7 @@ public class ScholarServiceImpl implements ScholarService {
      * @param items  候选
      */
     private void rankByModel(Long userId, NoteDO note, List<ReferenceVO> items) {
-        AiRuntimeConfig runtime = aiConfigService.currentRuntime(userId);
+        AiRuntimeConfig runtime = aiConfigService.forFeature(userId, "reference");
         if (runtime == null) {
             return;
         }

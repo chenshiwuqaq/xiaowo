@@ -2,6 +2,8 @@
 import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { aiConfigApi, authApi } from '@/api'
+import { aiPreferences, modelGroups, notifyPreferences } from '@/utils/aiPreferences'
+import { useUserStore } from '@/stores/user'
 import { getCode } from '@/api/http'
 import type { AiConfig, ProviderPreset } from '@/api/types'
 
@@ -34,6 +36,33 @@ function explain(error: unknown): string {
 const providers = ref<ProviderPreset[]>([])
 const configs = ref<AiConfig[]>([])
 const loadingList = ref(false)
+const user = useUserStore()
+const assigning = ref(false)
+const assignments = computed(() => aiPreferences(user.profile?.aiFeatureMap).models)
+const modelOptions = computed(() => [
+  { value: 0, label: '跟随默认模型', disabled: false },
+  ...configs.value.flatMap(cfg => cfg.id ? [{
+    value: cfg.id,
+    label: (cfg.providerName || cfg.providerCode) + ' · ' + cfg.modelName,
+    disabled: !cfg.hasKey || cfg.enabled === false,
+  }] : []),
+])
+function unavailable(key: string) {
+  const id = assignments.value[key]
+  return !!id && !modelOptions.value.some(option => option.value === id && !option.disabled)
+}
+async function assign(key: string, id: string | number) {
+  assigning.value = true
+  try {
+    await user.saveSettings({ featureModels: { [key]: Number(id) || null } })
+    notifyPreferences()
+    say('ok', '功能模型已保存')
+  } catch (error) {
+    say('err', explain(error))
+  } finally {
+    assigning.value = false
+  }
+}
 
 interface ModelForm {
   id?: number
@@ -143,6 +172,7 @@ async function loadConfigs() {
 }
 
 onMounted(() => {
+  void user.fetchProfile().catch(error => say('err', explain(error)))
   void loadProviders()
   void loadConfigs()
 })
@@ -192,6 +222,7 @@ async function saveConfig() {
   saving.value = true
   try {
     await aiConfigApi.save(payload)
+    notifyPreferences()
     say('ok', form.id != null ? '模型配置已更新' : '模型配置已新增')
     closeForm()
     await loadConfigs()
@@ -265,6 +296,7 @@ async function setDefault(cfg: AiConfig) {
   busyRowId.value = cfg.id
   try {
     await aiConfigApi.setDefault(cfg.id)
+    notifyPreferences()
     say('ok', `已把「${cfg.providerName || cfg.providerCode} · ${cfg.modelName}」设为默认模型`)
     await loadConfigs()
   } catch (error) {
@@ -280,10 +312,11 @@ async function removeRow(cfg: AiConfig) {
     return
   }
   const label = `${cfg.providerName || cfg.providerCode} · ${cfg.modelName}`
-  if (!window.confirm(`确定删除「${label}」？删除后 AI 功能会退回本地规则。`)) return
+  if (!window.confirm(`确定删除「${label}」？单独指定此模型的功能需要重新选择模型。`)) return
   busyRowId.value = cfg.id
   try {
     await aiConfigApi.remove(cfg.id)
+    notifyPreferences()
     if (editing.value && form.id === cfg.id) closeForm()
     say('ok', `已删除「${label}」`)
     await loadConfigs()
@@ -302,7 +335,7 @@ function keyText(cfg: AiConfig): string {
 <template>
   <section class="card sec">
     <h2 class="sec__title">AI 模型</h2>
-    <p class="sec__desc muted">配置一个 OpenAI 兼容的服务商，润色、提纲、问答都会用它。</p>
+    <p class="sec__desc muted">添加兼容 OpenAI 接口的模型，设置默认模型或为各项功能单独选择。</p>
 
     <div v-if="feedback" class="fb" :class="`fb--${feedback.kind}`" role="status">{{ feedback.text }}</div>
 
@@ -441,10 +474,30 @@ function keyText(cfg: AiConfig): string {
         </button>
       </div>
     </form>
+    <hr class="divider" />
+    <h3 class="group__title">按功能选择模型</h3>
+    <p class="sec__desc muted">选择后自动保存。切换默认模型只影响跟随默认的功能，插件沿用自身设置。</p>
+    <div v-for="group in modelGroups" :key="group.title" class="models">
+      <h4>{{ group.title }}</h4>
+      <div class="models__grid">
+        <div v-for="(label, key) in group.items" :key="key" class="field-row">
+          <span class="field-row__label">{{ label }}</span>
+          <AppSelect :aria-label="label" :model-value="assignments[key] ?? 0" :options="modelOptions"
+            :disabled="loadingList || assigning || !user.profile" placeholder="模型已删除"
+            @update:model-value="assign(key, $event)" />
+          <span v-if="!loadingList && unavailable(key)" class="tiny models__warning">指定模型不可用，请重新选择</span>
+        </div>
+      </div>
+    </div>
   </section>
 </template>
 
 <style scoped>
+.models { margin-top: var(--sp-5); }
+.models h4 { color: var(--brand-text); margin-bottom: var(--sp-3); }
+.models__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: var(--sp-3); }
+.models__grid .field-row { min-width: 0; }
+.models__warning { color: var(--danger, #b7533b); }
 .sec__title {
   font-size: 17px;
 }
