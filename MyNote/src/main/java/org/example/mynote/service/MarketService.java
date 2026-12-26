@@ -94,6 +94,8 @@ public interface MarketService {
      */
     MarketUseVO use(Long userId, Long id);
 
+    MarketUseVO rebind(Long userId, Long id, Long copyId);
+
     /**
      * 发表评论。
      */

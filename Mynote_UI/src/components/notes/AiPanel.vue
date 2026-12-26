@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 /**
  * AI 助手面板，绑定在笔记书页右侧。
  *
@@ -10,6 +11,8 @@
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ExtensionArguments from './ExtensionArguments.vue'
+import { runPlugin } from './pluginRun'
+import { operations } from '@/api/composition'
 import { aiApi, aiToolApi } from '@/api'
 import { getCode, streamChat } from '@/api/http'
 import type {
@@ -40,7 +43,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  insert: [text: string]
+  insert: [text: string, pluginResult?: boolean]
   rewrite: [preview: RewritePreview, action: 'polish' | 'expand' | 'shrink']
   'rewrite-start': []
   openSettings: []
@@ -78,8 +81,9 @@ type TabKey = 'tools' | 'plugins' | 'chat'
 const activeTab = ref<TabKey>(props.testingExtension ? 'plugins' : 'tools')
 const extension = (tool: AiTool) => tool.id.startsWith('ext:')
 const testing = (tool: AiTool) => tool.id.startsWith('ext:' + props.testingExtension + ':')
+const showAllPlugins=ref(false)
 const visibleTools = computed(() => tools.value
-  .filter(t => extension(t) || props.enabledTools.includes(t.id))
+  .filter(t => extension(t) || props.enabledTools.includes(t.id) || showAllPlugins.value && t.id.startsWith("user:"))
   .sort((a, b) => Number(testing(b)) - Number(testing(a))))
 const toolsError = ref('')
 let generation = 0
@@ -295,6 +299,26 @@ async function runAgent() {
   }
 }
 
+let inputMemory:Record<string,Record<string,unknown>>={}
+const trialStep=ref<Record<string,string>>({})
+function trialOptions(tool: AiTool) {
+  const steps = tool.spec?.steps ?? []
+  return [
+    { value: '', label: '运行完整工作流' },
+    ...steps.map((step, i) => ({
+      value: step.stepId,
+      label: '运行到第 ' + (i + 1) + ' 步 · ' + (step.label || step.target?.name || operations[step.op]),
+    })),
+  ]
+}
+function setTrialStep(id: string, value: string | number) {
+  if (value === '') delete trialStep.value[id]
+  else trialStep.value[id] = String(value)
+}
+async function copyResult(tool:AiTool,value?:string){
+  try{await navigator.clipboard.writeText(value??textResult(tool)?.text??'');ElMessage.success('已复制')}
+  catch{ElMessage.error('复制失败，请选择结果手动复制')}
+}
 async function runTool(tool: AiTool, args?: Record<string, unknown>, suggested = false) {
   if (props.noteId == null) {
     ElMessage.warning('先打开一篇笔记')
@@ -308,24 +332,11 @@ async function runTool(tool: AiTool, args?: Record<string, unknown>, suggested =
   busyTool.value = tool.id
   try {
     const continuation = suggested ? answer.value?.pending?.ticket : undefined
-    const payload = { id: tool.id, noteId, selection, params: args ? { args, ticket: continuation } : undefined }
-    clearToolResult(tool.id)
-    let result = await aiToolApi.run(payload)
-    if (ticket !== generation || props.noteId !== noteId) return
-    if (result.renderType === 'preview') {
-      const preview = result.data as { destination: string; text: string; confirmation: string }
-      confirming = true
-      const title = extension(tool) ? '确认联网 · ' : '发送到飞书群 · '
-      const confirmed = await ElMessageBox.confirm(preview.text, title + preview.destination, {
-        confirmButtonText: '确认发送', cancelButtonText: '取消', customClass: 'plugin-preview',
-        closeOnClickModal: false, distinguishCancelAndClose: true,
-      }).then(() => true, () => false)
-      confirming = false
-      if (!confirmed || ticket !== generation || props.noteId !== noteId || props.pendingSave) return
-      if (suggested && answer.value) delete answer.value.pending
-      result = await aiToolApi.run({ ...payload, params: { ...payload.params, confirmation: preview.confirmation } })
-      if (ticket !== generation || props.noteId !== noteId) return
-    }
+    const valid=()=>ticket===generation && props.noteId===noteId && !props.pendingSave && (props.selection||undefined)===selection
+    confirming=true
+    const result=await runPlugin(tool,noteId,selection,args,continuation,trialStep.value[tool.id],valid,
+      inputMemory[tool.id]??={},partial=>{toolResults.value[partial.toolId]=partial})
+    if(!result||!valid())return
     toolResults.value = { ...toolResults.value, [tool.id]: result }
     if (suggested && answer.value) {
       answer.value.steps.push(tool.id)
@@ -338,6 +349,7 @@ async function runTool(tool: AiTool, args?: Record<string, unknown>, suggested =
   } catch (error) {
     ElMessage.error(explain(error))
   } finally {
+    confirming=false
     busyTool.value = null
   }
 }
@@ -363,9 +375,11 @@ function refsResult(tool: AiTool): ReferenceResult | null {
   return r && r.renderType === 'references' ? (r.data as ReferenceResult) : null
 }
 
-function insertToolText(tool: AiTool) {
-  const data = textResult(tool)
-  if (data?.text) emit('insert', data.text)
+function insertToolText(tool: AiTool, stepText?: string) {
+  const value = stepText ?? textResult(tool)?.text
+  if (!value) return
+  const block = tool.spec?.steps.length ? '\n\n' + value + '\n\n' : value
+  emit('insert', block, true)
 }
 
 async function adoptKnowledge(cardId: number, content: string) {
@@ -458,6 +472,7 @@ watch(
   () => props.noteId,
   () => {
     newChat()
+    inputMemory={}
     toolResults.value = {}
     actionText.value = null
     void Promise.all([loadSessions(), loadSuggestions()])
@@ -609,8 +624,9 @@ defineExpose({ setQuestion })
               <button v-else-if="answer.text" class="btn btn--sm" @click="emit('insert', answer.text)">插入正文</button>
             </div>
           </section>
+          <button v-if="tools.some(t=>t.id.startsWith('user:')&&!props.enabledTools.includes(t.id))" class="btn btn--sm" @click="showAllPlugins=!showAllPlugins">{{showAllPlugins?'只看常用插件':'显示全部已启用插件'}}</button>
           <p v-if="!visibleTools.length" class="muted">
-            当前尚无可用插件。到「个人设置 → 书写习惯」开启脚本，或在<RouterLink to="/market?panel=extensions">插件市场</RouterLink>安装扩展。
+            这里还没有常用插件。可在「个人设置 → 书写习惯」勾选提示词和快捷工作流，或前往<RouterLink to="/market">插件市场</RouterLink>安装插件。
           </p>
           <div v-for="tool in visibleTools" :id="'ai-tool-' + tool.id" :key="tool.id" class="ai__section">
             <div class="ai__section-head">
@@ -623,7 +639,13 @@ defineExpose({ setQuestion })
               </button>
             </div>
             <p v-if="tool.description" class="ai__reason muted">{{ tool.description }}</p>
+            <p v-if="tool.spec?.steps.some(s=>Object.values(s.bind).includes('selected'))" class="ai__reason muted">{{selection?'已选中 '+selection.length+' 个字符':'请先在编辑器中选中要整理的内容'}}</p>
 
+            <AppSelect v-if="tool.spec?.steps.length" :model-value="trialStep[tool.id] ?? ''"
+              aria-label="试运行范围" :disabled="!!busyTool"
+              :options="trialOptions(tool)"
+              @update:model-value="setTrialStep(tool.id, $event)" />
+            <p v-if="extension(tool)&&tool.spec" class="muted ai__reason" v-for="(v,k) in tool.spec?.variables" :key="k">{{k}} ← {{v.target.name}} · {{v.label}}</p>
             <ExtensionArguments v-if="extension(tool)" :key="tool.id + ':' + noteId"
               :schema="tool.inputSchema" :busy="!!busyTool"
               :label="busyTool === tool.id ? '运行中…' : tool.outbound ? '预览联网请求' : '运行'"
@@ -648,8 +670,14 @@ defineExpose({ setQuestion })
                   </tbody>
                 </table>
               </div>
-              <div v-if="textResult(tool)!.insertable" class="ai__result-foot">
-                <button type="button" class="btn btn--sm btn--primary" @click="insertToolText(tool)">插入正文</button>
+              <details v-for="(p,i) in textResult(tool)?.previews" :key="i">
+                <summary>{{p.label}}</summary><pre class="ext-text">{{p.text}}</pre>
+                <button v-if="p.action==='copy'" class="btn btn--sm" @click="copyResult(tool,p.text)">复制这一步</button>
+                <button v-if="p.action==='insert'&&textResult(tool)?.insertable" class="btn btn--sm" @click="insertToolText(tool,p.text)">确认插入这一步</button>
+              </details>
+              <div class="ai__result-foot">
+                <button type="button" class="btn btn--sm" @click="copyResult(tool)">复制结果</button>
+                <button type="button" v-if="textResult(tool)?.insertable" class="btn btn--sm btn--primary" @click="insertToolText(tool)">{{textResult(tool)?.action==='insert'?'确认插入':'插入正文'}}</button>
               </div>
             </div>
 
@@ -713,10 +741,10 @@ defineExpose({ setQuestion })
         <!-- 问答 -->
         <div v-else class="ai__tab ai__tab--chat">
           <div class="ai__chat-head">
-            <select class="ai__sessions" :value="sessionId ?? ''" @change="pickSession(($event.target as HTMLSelectElement).value)">
-              <option value="">＋ 新对话</option>
-              <option v-for="s in sessions" :key="s.id" :value="s.id">{{ s.title || `会话 ${s.id}` }}</option>
-            </select>
+            <AppSelect class="ai__sessions" aria-label="选择对话" :model-value="String(sessionId ?? '')"
+              :options="[{ value: '', label: '＋ 新对话' }, ...sessions.map(s => ({
+                value: String(s.id), label: s.title || '会话 ' + s.id
+              }))]" @update:model-value="pickSession(String($event))" />
             <button v-if="sessionId" type="button" class="mini" @click="newChat">重置</button>
           </div>
 
@@ -1178,23 +1206,9 @@ defineExpose({ setQuestion })
 }
 
 .ai__sessions {
+  --select-height: 28px;
   flex: 1;
-  height: 28px;
-  appearance: none;
-  -webkit-appearance: none;
-  border: 1px solid var(--paper-line);
-  border-radius: var(--r-md);
-  background-color: var(--paper-surface);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%238b7a6d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  background-size: 14px 14px;
-  color: var(--ink-2);
-  font: inherit;
   font-size: 12px;
-  padding: 0 24px 0 8px;
-  max-width: 100%;
-  cursor: pointer;
 }
 
 .ai__messages {

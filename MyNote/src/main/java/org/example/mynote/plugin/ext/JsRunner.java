@@ -36,7 +36,7 @@ public class JsRunner {
         if (!result.path("text").isTextual() && !result.has("request")) {
             throw new BizException("插件须返回 text 或 request");
         }
-        for (String key : new String[]{"storage", "request", "ui"}) {
+        for (String key : new String[]{"storage", "request", "ui", "outputs"}) {
             if (result.has(key) && !result.get(key).isObject()) throw new BizException(key + " 必须是对象");
         }
         return result;

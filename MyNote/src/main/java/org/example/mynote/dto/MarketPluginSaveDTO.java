@@ -60,4 +60,5 @@ public class MarketPluginSaveDTO implements Serializable {
      */
     @Size(max = 200, message = "标签太长")
     private String tags;
+    private org.example.mynote.plugin.PluginSpec spec;
 }

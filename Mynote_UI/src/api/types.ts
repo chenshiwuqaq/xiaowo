@@ -178,6 +178,10 @@ export interface AgentAnswer {
 }
 
 export interface AiTool {
+  spec?: import('./composition').Spec
+  pluginId?: string
+  marketId?: number
+  forkOf?: number
   inputSchema?: import('./extensions').ToolSchema
   agentCallable?: boolean
   outbound?: boolean
@@ -192,6 +196,8 @@ export interface AiTool {
 
 /** text 渲染类型的结果数据体 */
 export interface AiToolTextData {
+  previews?: {label:string; text:string; action?:string}[]
+  action?: string
   ui?: { title?: string; columns: string[]; rows: string[][] }
   text: string
   model?: string
@@ -207,6 +213,10 @@ export interface AiToolRunResult {
 
 /** 用户插件管理项 */
 export interface AiToolDetail {
+  spec?: import('./composition').Spec
+  pluginId?: string
+  marketId?: number
+  forkOf?: number
   id?: number
   toolId: string
   name: string
@@ -332,6 +342,16 @@ export interface PageResult<T> {
 
 /** 插件市场条目（卡片） */
 export interface MarketPlugin {
+  official?: boolean
+  scope?: string
+  release?: import('./extensions').Release
+  kind?: string
+  source?: string
+  requirements?: string
+  spec?: import('./composition').Spec
+  pluginId?: string
+  marketId?: number
+  forkOf?: number
   capabilityLabel?: string
   id: number
   authorId: number
@@ -368,6 +388,7 @@ export interface MarketComment {
 
 /** 市场条目详情（含 manifest 全文与评论） */
 export interface MarketPluginDetail extends MarketPlugin {
+  legacyCopyId?: number | null
   systemPrompt: string
   userTemplate?: string | null
   comments: MarketComment[]
@@ -396,6 +417,10 @@ export interface MarketUseState {
 
 /** 市场发布 / 更新入参 */
 export interface MarketPluginSave {
+  spec?: import('./composition').Spec
+  pluginId?: string
+  marketId?: number
+  forkOf?: number
   sourceToolId?: number
   toolId?: string
   name?: string

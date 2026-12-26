@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / 'MyNote'
 UI = ROOT / 'Mynote_UI'
 OUT = ROOT / 'out'
+PLUGIN_SQL = ('10_extensions.sql', '11_plugin_composition.sql')
 
 
 def run(cwd, exe, *args):
@@ -23,12 +24,16 @@ def run(cwd, exe, *args):
 
 def backend(offline):
     with tempfile.TemporaryDirectory(dir=OUT) as tmp:
-        stage = Path(tmp)
+        stage = Path(tmp) / API.name
+        stage.mkdir()
+        # CompositionTest reads the shipped examples relative to the backend.
+        shutil.copytree(UI / 'src/plugins', Path(tmp) / UI.name / 'src/plugins')
         shutil.copy(API / 'pom.xml', stage)
         for folder in ['src', 'runtime/examples']:
             shutil.copytree(API / folder, stage / folder)
         (stage / 'sql').mkdir()
-        shutil.copy(API / 'sql/10_extensions.sql', stage / 'sql')
+        for name in PLUGIN_SQL:
+            shutil.copy(API / 'sql' / name, stage / 'sql')
         conf = stage / 'src/main/resources/application.yml'
         yml = conf.read_text(encoding='utf-8')
         for field, value in {
@@ -77,7 +82,8 @@ def package():
         z.write(OUT / 'app.jar', 'app.jar', ZIP_STORED)
         z.write(UI / 'nginx.conf', 'nginx.conf')
         z.writestr('init.sql', schema())
-        z.write(API / 'sql/10_extensions.sql', 'extensions.sql')
+        z.writestr('extensions.sql', '\n'.join(
+            (API / 'sql' / name).read_text(encoding='utf-8-sig') for name in PLUGIN_SQL))
         for p in web.rglob('*'):
             if p.is_file() and p.suffix != '.map':
                 z.write(p, p.relative_to(OUT))

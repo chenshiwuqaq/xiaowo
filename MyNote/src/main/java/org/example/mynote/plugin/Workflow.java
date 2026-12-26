@@ -67,8 +67,15 @@ public record Workflow(String source, List<Step> steps, boolean model, boolean o
             String arg = step.arg();
             if (step.op().equals("feishu"))
                 return sender.previewOrSend(ctx.userId(), req, note.getTitle() + "\n\n" + text);
+            text = transform(step.op(),arg,text,ctx,java.time.Duration.ofSeconds(ctx.appProperties()==null?120:ctx.appProperties().getAi().getReadTimeoutSeconds()));
+        }
+        return AiToolResult.text(text, "", insertable);
+    }
+
+    static String transform(String op,String arg,String text,AiToolContext ctx,java.time.Duration timeout) {
+        check(text);
             var lines = text.lines();
-            text = check(switch (step.op()) {
+            return check(switch (op) {
                 case "trim" -> lines.map(String::strip).filter(s -> !s.isEmpty()).collect(Collectors.joining("\n"));
                 case "unique" -> lines.distinct().collect(Collectors.joining("\n"));
                 case "sort" -> lines.sorted().collect(Collectors.joining("\n"));
@@ -86,7 +93,7 @@ public record Workflow(String source, List<Step> steps, boolean model, boolean o
                     StringBuilder out = new StringBuilder();
                     int n = 0;
                     for (String line : lines.toList()) {
-                        out.append(step.op().equals("prefix") ? arg : (++n + ".")).append(' ').append(line).append('\n');
+                        out.append(op.equals("prefix") ? arg : (++n + ".")).append(' ').append(line).append('\n');
                         if (out.length() > 100000) throw error("结果过长");
                     }
                     yield out.toString();
@@ -94,12 +101,10 @@ public record Workflow(String source, List<Step> steps, boolean model, boolean o
                 case "ai" -> {
                     var modelConfig = ctx.currentRuntime();
                     if (modelConfig == null) throw new BizException(ResultCode.AI_NOT_CONFIGURED);
-                    yield ctx.openAiClient().chatOnce(modelConfig, List.of(new Message("system", arg), new Message("user", text)));
+                    yield ctx.openAiClient().chatOnce(modelConfig, List.of(new Message("system", arg), new Message("user", text)),timeout);
                 }
                 default -> throw error("未知步骤");
             });
-        }
-        return AiToolResult.text(text, "", insertable);
     }
 
     private static String check(String s) {

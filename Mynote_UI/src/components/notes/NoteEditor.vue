@@ -253,7 +253,14 @@ defineExpose({
   focus: () => instance?.focus(),
   getValue: () => instance?.getValue() ?? props.modelValue,
   getSelection: () => instance?.getSelection?.() ?? '',
-  insertText: (text: string) => instance?.insertValue(text),
+  insertText: (text: string, pluginResult = false) => {
+    // Vditor inserts HTML in rich editing modes. Treat plugin replies as text.
+    if (pluginResult && instance && instance.getCurrentMode() !== 'sv') {
+      const node = document.createElement('span')
+      node.textContent = text
+      instance.insertValue(node.innerHTML)
+    } else instance?.insertValue(text)
+  },
   isReady: () => Boolean(instance),
   highlightRewriteSelection,
   clearRewriteHighlight,
@@ -273,7 +280,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="editor-shell">
-    <div ref="holder" class="editor-host" />
+    <div ref="holder" class="editor-host" @pointerup="emitSelection" @keyup="emitSelection" />
   </div>
 </template>
 

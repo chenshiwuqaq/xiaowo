@@ -133,6 +133,11 @@ public class MarketController {
     /**
      * 下载使用（装进我的插件并累计使用数）。
      */
+    @PostMapping("/{id}/rebind/{copyId}")
+    public Result<MarketUseVO> rebind(@PathVariable Long id,@PathVariable Long copyId) {
+        return Result.ok(marketService.rebind(UserContext.require(),id,copyId));
+    }
+
     @PostMapping("/{id}/use")
     public Result<MarketUseVO> use(@PathVariable Long id) {
         return Result.ok(marketService.use(UserContext.require(), id));

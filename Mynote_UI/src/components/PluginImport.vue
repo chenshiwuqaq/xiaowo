@@ -1,7 +1,16 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { AiToolDetail } from '@/api/types'
+
+const props = defineProps<{ kind?: 'prompt' | 'xw' }>()
 const examples = Object.values(import.meta.glob<AiToolDetail>('../plugins/*.json', { eager: true, import: 'default' }))
+/** 只列出与当前 AI 插件类型匹配的内置示例；例如提示词表单里不再出现 XW/1 脚本示例。 */
+const shownExamples = computed(() => {
+  if (!props.kind) return examples
+  const wantsXw = props.kind === 'xw'
+  return examples.filter((item) => (item.systemPrompt ?? '').trimStart().startsWith('#!xw') === wantsXw)
+})
 const emit = defineEmits<{ load: [plugin: AiToolDetail] }>()
 
 async function upload(event: Event) {
@@ -15,8 +24,8 @@ async function upload(event: Event) {
     if (![item?.toolId, item?.name, item?.systemPrompt].every(v => typeof v === 'string' && v.trim()))
       throw Error('请填写 toolId、name 和 systemPrompt')
     emit('load', {
-      toolId: item.toolId, name: item.name, systemPrompt: item.systemPrompt,
-      description: String(item.description ?? ''), userTemplate: String(item.userTemplate ?? ''),
+      spec:item.spec, toolId: item.toolId, name: item.name, systemPrompt: item.systemPrompt,
+      description: String(item.description ?? ''), userTemplate: String(item.userTemplate ?? '{{note}}{{selection}}'),
       renderType: 'text', insertable: item.insertable !== false,
     })
   } catch (e) {
@@ -28,9 +37,9 @@ async function upload(event: Event) {
 <template>
   <div class="importer">
     <label class="btn btn--sm">上传插件文件<input hidden type="file" accept=".json" @change="upload" /></label>
-    <details>
-      <summary>从示例开始 · XW/1 脚本语法</summary>
-      <button v-for="e in examples" :key="e.toolId" type="button" class="btn btn--sm"
+    <details v-if="shownExamples.length">
+      <summary>快捷工作流示例 · 兼容 XW/1</summary>
+      <button v-for="e in shownExamples" :key="e.toolId" type="button" class="btn btn--sm"
         :title="e.description" @click="emit('load', e)">{{ e.name }}</button>
       <p>点击示例会填入编辑表单。首行写 #!xw/1，第二行选数据源，之后每行一个步骤。</p>
       <p>note 已保存正文 · selection 选区 · tasks 待办 · outline 大纲 · references 文献 · knowledge 知识卡片</p>

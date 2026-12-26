@@ -1,6 +1,9 @@
 package org.example.mynote.service.impl;
 
 import org.example.mynote.common.BizException;
+import org.example.mynote.plugin.PluginSpec;
+import org.example.mynote.plugin.PluginStore;
+import org.example.mynote.plugin.PluginStore.Definition;
 import org.example.mynote.common.PageResult;
 import org.example.mynote.common.ResultCode;
 import org.example.mynote.dao.AiToolDAO;
@@ -69,6 +72,9 @@ public class MarketServiceImpl implements MarketService {
 
     private final MarketUseDAO marketUseDAO;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private PluginStore definitions;
+
     private final AiToolDAO aiToolDAO;
 
     private final AiToolService aiToolService;
@@ -131,13 +137,19 @@ public class MarketServiceImpl implements MarketService {
 
     @Override
     public MarketPluginDetailVO detail(Long userId, Long id) {
-        MarketPluginDO p = requirePublished(id);
+        MarketPluginDO p = marketPluginDAO.findById(id).orElse(null);
+        // The author may view an unpublished entry from the developer center; everyone else only sees published ones.
+        if (p == null || ((p.getStatus() == null || p.getStatus() != 1) && !p.getAuthorId().equals(userId))) {
+            throw new BizException(ResultCode.NOT_FOUND, "这个插件不存在或已下架");
+        }
         Set<Long> liked = likeIds(userId, List.of(id));
         Set<Long> used = useIds(userId, List.of(id));
         List<MarketCommentVO> comments = marketCommentDAO.findByPluginIdOrderByCreateTimeDesc(id).stream()
                 .map(this::toCommentVO)
                 .collect(Collectors.toList());
-        return toDetailVO(p, liked, used, comments);
+        var detail=toDetailVO(p, liked, used, comments);
+        detail.setLegacyCopyId(legacyCopy(userId,p));
+        return detail;
     }
 
     @Override
@@ -164,6 +176,7 @@ public class MarketServiceImpl implements MarketService {
         marketLikeDAO.deleteByPluginId(id);
         marketCommentDAO.deleteByPluginId(id);
         marketUseDAO.deleteByPluginId(id);
+        definitions.remove("M",userId,id);
         marketPluginDAO.delete(p);
     }
 
@@ -206,19 +219,48 @@ public class MarketServiceImpl implements MarketService {
         return vo;
     }
 
+    // A matching legacy copy is only a candidate. The owner must explicitly select its origin.
+    private Long legacyCopy(Long userId,MarketPluginDO p) {
+        if (definitions==null || userId==null || p.getAuthorId().equals(userId)) return null;
+        var copy=aiToolDAO.findFirstByUserIdAndToolId(userId,p.getToolId());
+        if (copy==null || !Objects.equals(copy.getSystemPrompt(),p.getSystemPrompt())
+                || !Objects.equals(copy.getUserTemplate(),p.getUserTemplate())
+                || !Objects.equals(copy.getInsertable(),p.getInsertable())) return null;
+        var source=definitions.get("M",p.getAuthorId(),p.getId());
+        if (definitions.row("T",userId,source.pluginId())!=null ||
+                definitions.row("T",userId,definitions.get("T",userId,copy.getId()).pluginId())!=null) return null;
+        return copy.getId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public MarketUseVO rebind(Long userId,Long id,Long copyId) {
+        var p=requirePublished(id);
+        if (copyId==null || !copyId.equals(legacyCopy(userId,p))) throw new BizException("副本已变更，请重新核对来源");
+        var source=definitions.get("M",p.getAuthorId(),id);
+        definitions.put("T",userId,copyId,new Definition(source.pluginId(),id,source.derivedFrom(),source.spec()));
+        return use(userId,id);
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public MarketUseVO use(Long userId, Long id) {
         MarketPluginDO p = requirePublished(id);
-        // 装进我的插件：已有同标识插件则不覆盖，只视为「已安装」
-        AiToolDO existing = aiToolDAO.findFirstByUserIdAndToolId(userId, p.getToolId());
-        if (existing != null && (!java.util.Objects.equals(existing.getSystemPrompt(), p.getSystemPrompt())
-                || !java.util.Objects.equals(existing.getUserTemplate(), p.getUserTemplate()))) {
-            throw new BizException(ResultCode.BIZ_LIMIT, "已有同标识但内容不同的插件，请先备份并移除旧版");
+        var published = definitions==null ? null : definitions.get("M",p.getAuthorId(),id);
+        Long installedId=published==null?null:definitions.row("T",userId,published.pluginId());
+        var existing=installedId==null?null:aiToolDAO.findFirstByIdAndUserId(installedId,userId);
+        String runtime=existing==null?p.getToolId():existing.getToolId();
+        if (existing==null && aiToolDAO.findFirstByUserIdAndToolId(userId,runtime)!=null) {
+            runtime=runtime.substring(0,Math.min(runtime.length(),40))+"-"+id;
         }
-        if (existing == null) {
+        if (existing==null || !p.getAuthorId().equals(userId)) {
             AiToolSaveDTO dto = new AiToolSaveDTO();
-            dto.setToolId(p.getToolId());
+            dto.setId(installedId);
+            dto.setToolId(runtime);
+            if (published!=null) {
+                dto.setSpec(published.spec());
+                dto.setInstallation(new Definition(published.pluginId(),id,published.derivedFrom(),published.spec()));
+            }
             dto.setName(p.getName());
             dto.setDescription(p.getDescription());
             dto.setRenderType(p.getRenderType());
@@ -241,7 +283,7 @@ public class MarketServiceImpl implements MarketService {
         MarketUseVO vo = new MarketUseVO();
         vo.setInstalled(true);
         vo.setNewlyUsed(newlyUsed);
-        vo.setToolId(p.getToolId());
+        vo.setToolId(runtime);
         vo.setUseCount(p.getUseCount());
         return vo;
     }
@@ -299,7 +341,7 @@ public class MarketServiceImpl implements MarketService {
      */
     private MarketPluginVO save(Long userId, MarketPluginSaveDTO dto, boolean isNew) {
         Integer category = dto.getCategory();
-        if (category == null || category < 0 || category > 4) {
+        if (category == null || category < 0 || category > 4 && (category < 10 || category > 15)) {
             throw new BizException("请选择有效的插件分类");
         }
         // 解析 manifest：优先从「我的插件」按主键拷贝，否则用表单直填的字段
@@ -310,11 +352,17 @@ public class MarketServiceImpl implements MarketService {
         String systemPrompt;
         String userTemplate;
         Boolean insertable;
+        Definition source=null;
         if (dto.getSourceToolId() != null) {
             AiToolDO tool = aiToolDAO.findFirstByIdAndUserId(dto.getSourceToolId(), userId);
             if (tool == null) {
                 throw new BizException(ResultCode.NOT_FOUND, "没有找到要发布的插件，它可能已被删除");
             }
+            source=definitions.get("T",userId,tool.getId());
+            if (source.marketId()!=null) throw new BizException("请先另存为个人创作");
+            if (definitions.row("T",userId,source.pluginId())==null) definitions.put("T",userId,tool.getId(),source);
+            Long previous=definitions.row("M",userId,source.pluginId());
+            if (previous!=null && isNew) {isNew=false; dto.setId(previous);}
             toolId = tool.getToolId();
             name = tool.getName();
             description = tool.getDescription();
@@ -338,6 +386,14 @@ public class MarketServiceImpl implements MarketService {
         if (!"text".equals(resolveRenderType(renderType)) || Set.of("knowledge", "references").contains(tid))
             throw new BizException("请使用 text 类型和非保留标识");
 
+        var spec=source!=null?source.spec():dto.getSpec()!=null?dto.getSpec():PluginSpec.EMPTY;
+        spec.check(systemPrompt,userTemplate);
+        if (definitions!=null) {
+            String content=String.join(" ",nm,String.valueOf(description),systemPrompt,String.valueOf(userTemplate),definitions.encode(spec),String.valueOf(dto.getTags()));
+            PluginSpec.checkPublic(content);
+            spec=new PluginSpec(1,spec.inputs().stream().map(f->new PluginSpec.Field(f.key(),f.label(),f.type(),f.description(),false,null,f.required(),null)).toList(),
+                        spec.open(),spec.variables(),spec.steps(),spec.original(),spec.purpose());
+        }
         MarketPluginDO entity;
         if (isNew) {
             entity = new MarketPluginDO();
@@ -366,7 +422,15 @@ public class MarketServiceImpl implements MarketService {
         entity.setCategory(category);
         entity.setTags(normalizeTags(dto.getTags()));
         entity.setUpdateTime(LocalDateTime.now());
-        return toVO(marketPluginDAO.save(entity), Set.of(), Set.of());
+        entity=marketPluginDAO.save(entity);
+        if (definitions!=null) {
+            var prior=definitions.get("M",userId,entity.getId());
+            if (!isNew && source!=null && !prior.pluginId().equals(source.pluginId()))
+                throw new BizException("不可替换为其他插件，请核对发布来源");
+            definitions.put("M",userId,entity.getId(),new Definition(source==null?prior.pluginId():source.pluginId(),
+                    entity.getId(),source==null?prior.derivedFrom():source.derivedFrom(),spec));
+        }
+        return toVO(entity, Set.of(), Set.of());
     }
 
     private void validateManifest(String toolId, String name, String systemPrompt) {
@@ -455,11 +519,20 @@ public class MarketServiceImpl implements MarketService {
 
     private void fillCard(MarketPluginVO vo, MarketPluginDO p, Set<Long> liked, Set<Long> used) {
         vo.setId(p.getId());
+        if (definitions!=null) {
+            var def=definitions.get("M",p.getAuthorId(),p.getId());
+            vo.setSpec(def.spec());
+            vo.setPluginId(def.pluginId());
+            vo.setDerivedFrom(def.derivedFrom());
+        }
+        vo.setOfficial(userDAO.findById(p.getAuthorId()).map(u->"root".equals(u.getAccount())).orElse(false));
         vo.setAuthorId(p.getAuthorId());
         vo.setAuthorName(p.getAuthorName());
         vo.setAuthorAvatar(p.getAuthorAvatar());
         var flow = org.example.mynote.plugin.Workflow.parse(p.getSystemPrompt());
-        if (flow == null) {
+        if (PluginSpec.FLOW.equals(p.getSystemPrompt())) {
+            vo.setCapabilityLabel("快捷工作流");
+        } else if (flow == null) {
             vo.setCapabilityLabel("提示词 · 调用模型");
         } else {
             String source = switch (flow.source()) {
@@ -470,9 +543,23 @@ public class MarketServiceImpl implements MarketService {
                 case "outline" -> "大纲";
                 default -> "正文";
             };
-            vo.setCapabilityLabel("XW/1 · " + source + (flow.outbound() ? " · 确认发送到飞书"
+            vo.setCapabilityLabel("快捷工作流 · " + source + (flow.outbound() ? " · 确认发送到飞书"
                     : flow.model() ? " · 调用模型" : " · 助手可调用"));
         }
+        var scope=new java.util.LinkedHashSet<String>();
+        if (flow!=null) scope.add(vo.getCapabilityLabel());
+        else if (PluginSpec.FLOW.equals(p.getSystemPrompt()) && vo.getSpec()!=null) {
+            for(var s:vo.getSpec().steps()) {
+                for(var key:s.bind().values()) if (PluginSpec.NOTE.contains(key)) scope.add(key);
+                if (s.target()!=null) scope.add(s.target().name());
+                if ("ai".equals(s.op())) scope.add("个人模型");
+            }
+        } else {
+            scope.add("个人模型");
+            PluginSpec.TOKEN.matcher(Objects.toString(p.getUserTemplate(),"{{note}}{{selection}}")).results()
+                    .map(m->m.group(1)).filter(PluginSpec.NOTE::contains).forEach(scope::add);
+        }
+        vo.setScope(String.join(" · ",scope));
         vo.setToolId(p.getToolId());
         vo.setName(p.getName());
         vo.setDescription(p.getDescription());
@@ -507,6 +594,7 @@ public class MarketServiceImpl implements MarketService {
         if (category == null) {
             return "通用";
         }
+        if (category>=10 && category<=15) return List.of("知识整理","阅读摘录","写作表达","检索与引用","格式与导出","外部服务").get(category-10);
         switch (category) {
             case 1:
                 return "科研";

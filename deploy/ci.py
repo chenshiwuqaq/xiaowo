@@ -65,13 +65,40 @@ def check_site(revision):
         raise RuntimeError('External validation failed')
 
 
+PUSH_LOG = Path(r'E:\deskTop\xiaowo\.git\logs\refs\remotes\origin\master')
+
+def local_push():
+    lines = PUSH_LOG.read_bytes().splitlines()
+    if not lines:
+        return None
+    line = lines[-1]
+    match = re.fullmatch(rb'[0-9a-f]{40} ([0-9a-f]{40}) .+\tupdate by push', line)
+    if not match:
+        return None
+    rev = match[1].decode('ascii')
+    marker = HOME / 'last-push'
+    if marker.read_text().strip() == rev:
+        return None
+    tmp = marker.with_suffix('.tmp')
+    tmp.write_text(rev)
+    tmp.replace(marker)
+    return rev
+
+
 def run():
+    expected = local_push()
+    if not expected:
+        print('No new local master push')
+        return
     os.environ.update(GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never', CI='true',
                       JAVA_HOME=r'D:\JDK17\jdk17')
     os.environ['PATH'] = (r'D:\nodejs;D:\apache-maven-3.9.8\bin;D:\JDK17\jdk17\bin;'
                           + os.environ['PATH'])
     rev = head()
     print('GitHub master', rev, flush=True)
+    if rev != expected:
+        print('Skipped: remote master differs from this local push')
+        return
     if rev == '1cbc4fefdb322d0341a1f02c93fe3d942bdd0a07':
         raise RuntimeError('Waiting for the initial deployment commit')
     if (HOME / 'success').exists() and (HOME / 'success').read_text() == rev:
@@ -88,7 +115,7 @@ def run():
         if cached != rev:
             git('-C', str(repo), 'fetch', '--no-tags', '--depth=1', REMOTE, 'refs/heads/master')
             if git('-C', str(repo), 'rev-parse', 'FETCH_HEAD') != rev:
-                raise RuntimeError('Remote changed, retry on next poll')
+                raise RuntimeError('Remote changed, waiting for another local push')
         archive = HOME / 'tree.zip'
         git('-C', str(repo), 'archive', '--format=zip', '--output=' + str(archive),
             rev, 'MyNote', 'Mynote_UI', 'deploy')
@@ -114,6 +141,14 @@ def run():
 
 
 if __name__ == '__main__':
+    # Scheduled tasks launch pythonw. Give all build tools one invisible console.
+    if Path(sys.executable).name.lower() == 'pythonw.exe':
+        with (HOME / 'launcher.log').open('w', encoding='utf8') as log:
+            sys.exit(subprocess.call(
+                [str(Path(sys.executable).with_name('python.exe')), '-I', '-X', 'utf8',
+                 str(Path(__file__).resolve()), *sys.argv[1:]],
+                cwd=HOME, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                creationflags=subprocess.CREATE_NO_WINDOW))
     if sys.argv[1:] in (['--check'], ['--check-ssh']):
         if not send('check').startswith('XIAOWO_READY '):
             sys.exit(1)

@@ -35,3 +35,36 @@ CREATE TABLE IF NOT EXISTS mn_ext_log (
   PRIMARY KEY(id),
   KEY ix_ext_log(user_id,id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Likes, comments and cumulative installs are kept per plugin (author_id + plugin_key),
+-- so they are shared by every version of the same plugin.
+CREATE TABLE IF NOT EXISTS mn_ext_like (
+  user_id BIGINT NOT NULL,
+  author_id BIGINT NOT NULL,
+  plugin_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (user_id,author_id,plugin_key),
+  KEY ix_ext_like_plugin (author_id,plugin_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mn_ext_comment (
+  id BIGINT NOT NULL AUTO_INCREMENT,
+  author_id BIGINT NOT NULL,
+  plugin_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  user_id BIGINT NOT NULL,
+  user_name VARCHAR(50) NOT NULL,
+  user_avatar VARCHAR(255) NULL,
+  content VARCHAR(1000) NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY(id),
+  KEY ix_ext_comment_plugin (author_id,plugin_key,id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS mn_ext_use (
+  user_id BIGINT NOT NULL,
+  author_id BIGINT NOT NULL,
+  plugin_key VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+  PRIMARY KEY (user_id,author_id,plugin_key),
+  KEY ix_ext_use_plugin (author_id,plugin_key)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

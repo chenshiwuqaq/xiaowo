@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { aiConfigApi, authApi } from '@/api'
 import { getCode } from '@/api/http'
@@ -381,10 +382,9 @@ function keyText(cfg: AiConfig): string {
       <div class="form-grid">
         <label class="field-row">
           <span class="field-row__label">服务商</span>
-          <select v-model="providerCodeModel" class="field">
-            <option v-if="!providers.length" value="" disabled>服务商列表加载失败，可先手动填写</option>
-            <option v-for="p in providers" :key="p.code" :value="p.code">{{ p.name }}</option>
-          </select>
+          <AppSelect v-model="providerCodeModel" aria-label="服务商" :disabled="!providers.length"
+            :placeholder="providers.length ? '请选择服务商' : '服务商列表加载失败，可先手动填写'"
+            :options="providers.map(p => ({ value: p.code, label: p.name }))" />
         </label>
 
         <label class="field-row">
@@ -401,10 +401,8 @@ function keyText(cfg: AiConfig): string {
 
         <label class="field-row">
           <span class="field-row__label">模型名</span>
-          <input v-model="form.modelName" class="field" list="ai-model-options" spellcheck="false" placeholder="从候选里选，或直接填自定义模型名" />
-          <datalist id="ai-model-options">
-            <option v-for="m in selectedProvider?.models ?? []" :key="m" :value="m"></option>
-          </datalist>
+          <AppSelect v-model="form.modelName" editable aria-label="模型名" placeholder="从候选里选，或直接填自定义模型名"
+            :options="(selectedProvider?.models ?? []).map(name => ({ value: name, label: name }))" />
         </label>
 
         <label class="field-row">
@@ -647,6 +645,8 @@ function keyText(cfg: AiConfig): string {
 
 .field-row {
   display: grid;
+  align-content: start;
+  min-width: 0;
   gap: 6px;
 }
 

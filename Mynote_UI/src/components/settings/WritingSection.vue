@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { aiToolApi } from '@/api'
 import { getCode } from '@/api/http'
 import type { AiTool } from '@/api/types'
@@ -7,6 +8,7 @@ import { useUserStore } from '@/stores/user'
 import { NOTE_TYPES, parseAiFeatureMap, serializeAiFeatureMap, type NoteTypeFeatureFlags } from '@/stores/notes'
 
 const userStore = useUserStore()
+const router = useRouter()
 
 type FeedbackKind = 'ok' | 'err' | 'info'
 const feedback = ref<{ kind: FeedbackKind; text: string } | null>(null)
@@ -119,7 +121,6 @@ async function save() {
 <template>
   <section class="card sec">
     <h2 class="sec__title">书写习惯</h2>
-    <p class="sec__desc muted">天气、每日目标、正文字号，以及各类型笔记要开启的 AI 助手场景。</p>
 
     <div v-if="feedback" class="fb" :class="`fb--${feedback.kind}`" role="status">{{ feedback.text }}</div>
 
@@ -127,13 +128,12 @@ async function save() {
       <label class="field-row">
         <span class="field-row__label">天气城市</span>
         <input v-model="weatherCity" class="field" maxlength="24" placeholder="例如：杭州" />
-        <span class="field-row__hint muted">主页天气用这座城市；留空则不显示天气。</span>
       </label>
 
       <label class="field-row">
         <span class="field-row__label">每日目标字数</span>
         <input v-model.number="dailyGoal" class="field" type="number" min="0" max="20000" step="100" placeholder="0 表示不设目标" />
-        <span class="field-row__hint muted">0 ~ 20000，主页的进度环按这个数计算。</span>
+        <span class="field-row__hint muted">0 ~ 20000。</span>
       </label>
 
       <div class="field-row">
@@ -145,7 +145,7 @@ async function save() {
         <div class="font-sample" :style="{ fontSize: `${fontSize}px` }">
           窗外的雨落在梧桐叶上，笔尖也跟着慢了下来。
         </div>
-        <span class="field-row__hint muted">拖动即可预览；保存后换设备登录也保持这个字号。</span>
+        <span class="field-row__hint muted">拖动即可预览。</span>
       </div>
 
       <div class="field-row">
@@ -162,11 +162,21 @@ async function save() {
                 />
                 {{ p.name }}
               </label>
-              <span v-if="!plugins.length" class="muted tiny">还没有可用插件，去「AI 插件」里新增。</span>
+              <span v-if="!plugins.length" class="muted tiny">还没有可用插件，去「插件市场 → 开发者中心 → 我的插件」里新增。</span>
             </div>
           </div>
         </div>
-        <span class="field-row__hint muted">勾选后，该类型笔记的 AI 助手侧边栏会显示对应插件。用户插件在「AI 插件」里新增，然后在这里按类型开启。</span>
+        <div class="plugin-actions">
+          <button
+            type="button"
+            class="btn btn--sm"
+            @click="router.push({ path: '/market', query: { panel: 'developer' } })"
+          >
+            管理我的插件
+          </button>
+          <button class="btn btn--sm" type="button" @click="router.push({path:'/market',query:{panel:'connections'}})">服务连接</button>
+          <span class="field-row__hint muted">勾选后，该类型笔记的 AI 助手侧边栏会显示对应插件。用户插件在「插件市场 → 开发者中心 → 我的插件」里新增，然后在这里按类型开启。</span>
+        </div>
       </div>
     </div>
 
@@ -305,6 +315,13 @@ input[type='range'] {
 
 .feature-check input {
   accent-color: var(--brand-base);
+}
+
+.plugin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
 }
 
 .sec__foot {

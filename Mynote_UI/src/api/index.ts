@@ -262,6 +262,7 @@ export const marketApi = {
   /** 点赞 / 取消点赞 */
   like: (id: number) => post<MarketLikeState>(`/market/${id}/like`),
   /** 下载使用（装进我的插件） */
+  rebind: (id: number, copy: number) => post<MarketUseState>(`/market/${id}/rebind/${copy}`),
   use: (id: number) => post<MarketUseState>(`/market/${id}/use`),
   /** 发表评论 */
   comment: (id: number, content: string) => post<MarketComment>(`/market/${id}/comments`, { content }),

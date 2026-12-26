@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, ref } from 'vue'
 import type { ToolSchema, ToolField } from '@/api/extensions'
 
@@ -8,6 +9,17 @@ const fields = computed(() => Object.entries(props.schema?.properties ?? {}))
 const rawMode = ref(!fields.value.length && props.schema?.additionalProperties === true)
 const raw = ref('{}')
 const issue = ref('')
+
+function fieldOptions(field: ToolField) {
+  const choices = field.enum ?? (field.type === 'null' ? [null] : [true, false])
+  return [
+    { value: '', label: '请选择' },
+    ...choices.map(option => ({
+      value: JSON.stringify(option),
+      label: option === true ? '是' : option === false ? '否' : String(option),
+    })),
+  ]
+}
 
 function defaultValue(field: ToolField) {
   if (field.default === undefined) return ''
@@ -73,12 +85,9 @@ function submit() {
       <label v-for="([name, field], i) in fields" :key="name">
         {{ field.title || name }}{{ required(name) ? ' *' : '' }}
         <small v-if="field.description" class="muted">{{ field.description }}</small>
-        <select v-if="field.enum || field.type === 'boolean' || field.type === 'null'" v-model="values[i]" class="field" :required="required(name)">
-          <option value="">请选择</option>
-          <option v-for="(option, k) in field.enum ?? (field.type === 'null' ? [null] : [true, false])" :key="k" :value="JSON.stringify(option)">
-            {{ option === true ? '是' : option === false ? '否' : String(option) }}
-          </option>
-        </select>
+        <AppSelect v-if="field.enum || field.type === 'boolean' || field.type === 'null'"
+          v-model="values[i]" :aria-label="field.title || name" :required="required(name)"
+          :options="fieldOptions(field)" />
         <input v-else-if="field.type === 'integer' || field.type === 'number'" v-model="values[i]" type="number" class="field"
           :step="field.type === 'integer' ? 1 : 'any'" :required="required(name)" :min="field.minimum" :max="field.maximum" />
         <textarea v-else v-model="values[i]" :required="required(name)" class="field" rows="2"

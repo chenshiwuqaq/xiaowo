@@ -57,6 +57,8 @@ public class AiToolRegistry {
     private final FeishuTool sender;
 
     private final ExtensionRuntime extensions;
+    @org.springframework.beans.factory.annotation.Autowired
+    private Composition composition;
 
     public AiToolRegistry(ExtensionRuntime extensions, ObjectMapper json, FeishuTool sender, List<AiToolPlugin> builtins, AiToolDAO aiToolDAO, NoteDAO noteDAO,
                           OpenAiClient openAiClient, AiConfigService aiConfigService,
@@ -87,6 +89,7 @@ public class AiToolRegistry {
     public List<AiToolVO> listActive(Long userId) {
         List<AiToolVO> result = new ArrayList<>();
         for (AiToolPlugin plugin : builtins.values()) {
+            if (plugin instanceof org.example.mynote.plugin.builtin.DeliveryPlugin) continue;
             var vo = toVO(plugin.id(), "builtin", plugin.name(), plugin.description(),
                     plugin.renderType(), plugin.requiresModel(), plugin.insertable());
             vo.setAgentCallable(plugin.agentCallable());
@@ -96,9 +99,13 @@ public class AiToolRegistry {
             if (!Boolean.TRUE.equals(tool.getEnabled())) {
                 continue;
             }
-            result.add(toUserVO(tool));
+            var vo=toUserVO(tool);
+            if (composition!=null) composition.describe(userId,tool,vo);
+            result.add(vo);
         }
-        result.addAll(extensions.list(userId));
+        var installed=extensions.list(userId);
+        if (composition!=null && !installed.isEmpty()) composition.describeExtensions(userId,installed);
+        result.addAll(installed);
         return result;
     }
 
@@ -119,6 +126,8 @@ public class AiToolRegistry {
         AiToolRequest request = new AiToolRequest(dto.getNoteId(), dto.getSelection(), dto.getSessionId(),
                 dto.getParams());
         String id = dto.getId();
+        if (!fromAgent && composition!=null && dto.getNoteId()!=null)
+            return output(id,composition.run(id,ctx,request,builtins));
         AiToolPlugin plugin;
         if (id.startsWith("ext:")) return output(id, extensions.run(id, ctx, request, fromAgent));
         if (id.startsWith(USER_PREFIX)) {
@@ -130,6 +139,7 @@ public class AiToolRegistry {
             if (!Boolean.TRUE.equals(tool.getEnabled())) {
                 throw new BizException(ResultCode.BIZ_LIMIT, "该插件已停用，请到「我的插件」里启用");
             }
+            if (PluginSpec.FLOW.equals(tool.getSystemPrompt())) throw new BizException("请从当前笔记手动运行");
             Workflow flow = Workflow.parse(tool.getSystemPrompt());
             if (flow != null) {
                 if (fromAgent && (flow.outbound() || flow.model())) throw new BizException(ResultCode.BIZ_LIMIT);

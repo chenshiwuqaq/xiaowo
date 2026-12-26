@@ -3,9 +3,9 @@ import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { extensionApi, type ExtensionTool } from '@/api/extensions'
 
+const props = defineProps<{ runtime: 'js' | 'mcp' }>()
 const emit = defineEmits<{ saved: [] }>()
 const busy = ref(false)
-const runtime = ref<'js' | 'mcp'>('js')
 const file = ref<File>()
 const input = ref<HTMLInputElement>()
 const endpoint = ref('')
@@ -13,38 +13,52 @@ const tools = ref<ExtensionTool[]>([])
 const selected = ref<string[]>([])
 const metadata = reactive({ id: '', name: '', description: '', version: '1.0.0' })
 watch(endpoint, () => { tools.value = [] })
+watch(() => props.runtime, () => {
+  tools.value = []
+  selected.value = []
+})
 
 function selectZip() {
-  const selected = input.value?.files?.[0]
+  const chosen = input.value?.files?.[0]
   file.value = undefined
-  if (!selected) return
-  if (!/\.zip$/i.test(selected.name) || selected.size > 524288) {
+  if (!chosen) return
+  if (!/\.zip$/i.test(chosen.name) || chosen.size > 524288) {
     if (input.value) input.value.value = ''
     ElMessage.warning('请使用不超过 512 KiB 的 ZIP 文件')
     return
   }
-  file.value = selected
+  file.value = chosen
 }
 
 async function submit() {
   if (busy.value) return
   busy.value = true
   try {
-    if (runtime.value === 'js') {
+    if (props.runtime === 'js') {
       if (!file.value) return
       await extensionApi.upload(file.value)
       if (input.value) input.value.value = ''
       file.value = undefined
     } else if (!tools.value.length) {
       tools.value = await extensionApi.discover(endpoint.value)
+      for(const t of tools.value){
+        t.outputs=[{key:'text',source:'text',label:'文本回复',type:'text',open:false}]
+        for(const [key,f] of Object.entries(t.outputSchema?.properties??{})){
+          const type=({string:'text',integer:'number',number:'number',boolean:'boolean',array:'list'} as Record<string,string>)[f.type??'']
+          if(type&&key!=='text')t.outputs.push({key,source:key,label:f.title||key,type,open:false})
+        }
+      }
       selected.value = tools.value.slice(0, 32).map(t => t.name)
       if (!tools.value.length) ElMessage.warning('这个服务没有可用的工具')
       return
     } else {
-      if (selected.value.length < 1 || selected.value.length > 32) return ElMessage.warning('请选择 1 到 32 个工具')
+      if (selected.value.length < 1 || selected.value.length > 32) {
+        ElMessage.warning('请选择 1 到 32 个工具')
+        return
+      }
       await extensionApi.register({
         ...metadata, runtime: 'mcp', permissions: ['network'], endpoint: endpoint.value,
-        tools: tools.value.filter(t => selected.value.includes(t.name)),
+        tools: tools.value.filter(t => selected.value.includes(t.name)).map(t=>({...t,outputs:t.outputs?.filter(f=>f.open)})),
       })
       endpoint.value = ''
       Object.assign(metadata, { id: '', name: '', description: '', version: '1.0.0' })
@@ -61,50 +75,21 @@ async function submit() {
 
 <template>
   <form class="draft card" @submit.prevent="submit">
-    <div class="draft-nav">
-      <h2>新建版本</h2>
-      <button v-for="kind in (['js','mcp'] as const)" :key="kind" type="button"
-        class="btn btn--sm" :class="{ 'btn--primary': runtime === kind }" :disabled="busy" @click="runtime = kind">
-        {{ kind === 'js' ? '上传 ZIP' : '连接 MCP' }}
-      </button>
-    </div>
+    <h2>{{ runtime === 'js' ? '上传 JavaScript 插件' : '连接 MCP 服务' }}</h2>
     <fieldset :disabled="busy">
       <template v-if="runtime === 'js'">
-        <p>ZIP 根目录需有 manifest.json。JavaScript 插件还需 index.js，入口为 function run(ctx)。压缩包上限 512 KiB。</p>
+        <p class="muted">ZIP 根目录需有 manifest.json 与 index.js，入口为 function run(ctx)。压缩包上限 512 KiB。完整写法见上方「查看示例」。</p>
         <label class="file">
           <span class="btn btn--sm">选择 ZIP</span>
           <input ref="input" type="file" accept=".zip" aria-label="上传插件压缩包" @change="selectZip" />
           <span>{{ file ? file.name : '尚未选择文件' }}</span>
         </label>
-        <details>
-          <summary>查看最小插件示例</summary>
-          <strong>manifest.json</strong>
-          <pre>{
-  "id": "line-counter",
-  "name": "行数统计",
-  "description": "计算选区中的非空行数",
-  "version": "1.0.0",
-  "runtime": "js",
-  "permissions": ["selection.read"],
-  "tools": [{
-    "name": "lines",
-    "description": "统计选中内容的非空行数",
-    "inputSchema": { "type": "object", "properties": {} }
-  }]
-}</pre>
-          <strong>index.js</strong>
-          <pre>function run(ctx) {
-  const lines = (ctx.selection || '').split('\n')
-  const count = lines.filter(line => line.trim()).length
-  return { text: '非空行数 ' + count }
-}</pre>
-        </details>
       </template>
       <template v-else>
         <label>服务器地址
           <input v-model.trim="endpoint" required type="url" class="field" placeholder="https://example.com/mcp" />
         </label>
-        <p class="muted">填写管理员已允许的服务地址。发布后其他人能看到该地址，请勿包含令牌或密码。</p>
+        <p class="muted">填写管理员已允许的服务地址。地址仅用于发现工具，不会随定义发布。安装后请在服务连接中单独绑定。</p>
         <template v-if="tools.length">
           <div class="tool-list">
             <strong>发现 {{ tools.length }} 个工具 · 已选 {{ selected.length }} / 32</strong>
@@ -114,6 +99,10 @@ async function submit() {
               <details>
                 <summary>{{ tool.name }} · {{ tool.description }}</summary>
                 <pre>{{ JSON.stringify(tool.inputSchema, null, 2) }}</pre>
+                <label v-for="f in tool.outputs" :key="f.key"><input v-model="f.open" type="checkbox"> 开放 {{f.key}}
+                  <input v-if="f.open" v-model="f.label" class="field" required placeholder="字段名称">
+                  <input v-if="f.open" v-model="f.description" class="field" placeholder="说明">
+                </label>
               </details>
             </div>
           </div>

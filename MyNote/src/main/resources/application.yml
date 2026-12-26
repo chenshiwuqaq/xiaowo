@@ -11,7 +11,7 @@ spring:
   sql:
     init:
       mode: ${XIAOWO_EXT_MIGRATE:always}
-      schema-locations: classpath:10_extensions.sql
+      schema-locations: classpath:10_extensions.sql,classpath:11_plugin_composition.sql
       encoding: UTF-8
   application:
     name: MyNote

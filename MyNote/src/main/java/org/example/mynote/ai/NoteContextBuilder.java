@@ -99,6 +99,10 @@ public class NoteContextBuilder {
      * @return 上下文
      */
     public Context build(Long userId, Long noteId) {
+        return build(userId,noteId,true);
+    }
+
+    public Context build(Long userId, Long noteId, boolean includeSiblings) {
         if (noteId == null) {
             return new Context(null, "", "", "general", "自由对话");
         }
@@ -114,7 +118,7 @@ public class NoteContextBuilder {
             sb.append("【摘要】").append(note.getSummary()).append('\n');
         }
         sb.append("【正文】").append(trimMiddle(WordCountUtil.stripMarkdown(note.getContent()), limit));
-        return new Context(note, sb.toString(), buildSiblings(userId, note), modeOf(note.getNoteType()),
+        return new Context(note, sb.toString(), includeSiblings ? buildSiblings(userId, note) : "", modeOf(note.getNoteType()),
                 modeNameOf(note.getNoteType()));
     }
 

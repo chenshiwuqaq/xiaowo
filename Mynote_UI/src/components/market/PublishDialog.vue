@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import PluginImport from '@/components/PluginImport.vue'
-import { reactive, ref, watch } from 'vue'
+import AppSelect from '@/components/common/AppSelect.vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { aiToolApi, marketApi } from '@/api'
 import { ElMessage } from 'element-plus'
 import type { AiToolDetail, MarketPluginDetail } from '@/api/types'
 
-const props = defineProps<{ open: boolean; editing: MarketPluginDetail | null }>()
+const props = defineProps<{ open: boolean; editing: MarketPluginDetail | null; initialToolId?: number | null }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -13,29 +13,36 @@ const emit = defineEmits<{
 }>()
 
 const CATEGORIES = [
+  ...['知识整理','阅读摘录','写作表达','检索与引用','格式与导出','外部服务'].map((label,i)=>({value:i+10,label})),
   { value: 0, label: '通用' },
   { value: 1, label: '科研' },
   { value: 2, label: '生活' },
   { value: 3, label: '小说' },
   { value: 4, label: '随笔' },
 ]
+const categoryOptions = CATEGORIES.map((c) => ({ value: c.value, label: c.label }))
 
 const mode = ref<'pick' | 'manual'>('pick')
 const myTools = ref<AiToolDetail[]>([])
 const loadingTools = ref(false)
 const selectedToolId = ref<number | null>(null)
 const saving = ref(false)
+const shared=computed(()=>(props.editing??myTools.value.find(t=>t.id===selectedToolId.value))?.spec?.outputs.filter(f=>f.open)??[])
 
 const form = reactive({
   toolId: '',
   name: '',
   description: '',
   systemPrompt: '',
-  userTemplate: '{{note}}{{selection}}',
+  userTemplate: '{{selected}}',
   insertable: true,
-  category: 0,
+  category: 10,
   tags: '',
 })
+
+function pickCategory(value: string | number) {
+  form.category = Number(value)
+}
 
 watch(
   () => props.open,
@@ -46,9 +53,9 @@ watch(
       name: '',
       description: '',
       systemPrompt: '',
-      userTemplate: '{{note}}{{selection}}',
+      userTemplate: '{{selected}}',
       insertable: true,
-      category: 0,
+      category: 10,
       tags: '',
     })
     selectedToolId.value = null
@@ -74,8 +81,13 @@ watch(
 async function loadTools() {
   loadingTools.value = true
   try {
-    myTools.value = await aiToolApi.mine()
-    if (myTools.value.length === 1) selectedToolId.value = myTools.value[0]?.id ?? null
+    myTools.value = (await aiToolApi.mine()).filter(t=>!t.marketId)
+    const preferred = props.initialToolId
+    if (preferred != null && myTools.value.some((tool) => tool.id === preferred)) {
+      selectedToolId.value = preferred
+    } else if (myTools.value.length === 1) {
+      selectedToolId.value = myTools.value[0]?.id ?? null
+    }
   } catch {
     myTools.value = []
   } finally {
@@ -89,7 +101,7 @@ function validateManual(): string | null {
     return '插件标识只能由字母、数字、下划线、中划线组成（1~64 位，首字符为字母或数字）'
   }
   if (!form.name.trim()) return '请填写插件名称'
-  if (!form.systemPrompt.trim()) return '请填写脚本或系统提示词'
+  if (!form.systemPrompt.trim()) return '请填写系统提示词或导入旧版 XW/1'
   return null
 }
 
@@ -109,6 +121,7 @@ async function submit() {
   try {
     if (props.editing) {
       await marketApi.update(props.editing.id, {
+        spec:props.editing.spec,
         toolId: form.toolId.trim(),
         name: form.name.trim(),
         description: form.description.trim() || undefined,
@@ -159,16 +172,16 @@ async function submit() {
       <!-- 来源选择（仅新建时） -->
       <div v-if="!editing" class="seg">
         <button type="button" class="seg__item" :class="{ 'seg__item--on': mode === 'pick' }" @click="mode = 'pick'">
-          从我的插件选
+          从我的创作选
         </button>
         <button type="button" class="seg__item" :class="{ 'seg__item--on': mode === 'manual' }" @click="mode = 'manual'">
           手动填写
         </button>
       </div>
 
-      <!-- 从我的插件选 -->
+      <!-- 从我的创作选 -->
       <div v-if="!editing && mode === 'pick'" class="pick">
-        <p v-if="loadingTools" class="muted tiny">加载我的插件…</p>
+        <p v-if="loadingTools" class="muted tiny">加载我的创作…</p>
         <template v-else-if="myTools.length">
           <button
             v-for="tool in myTools"
@@ -183,12 +196,11 @@ async function submit() {
             <span v-if="tool.description" class="muted tiny pick__desc">{{ tool.description }}</span>
           </button>
         </template>
-        <p v-else class="muted tiny">你还没有自己的插件，去「设置 → AI 插件」里先新建一个，或切到「手动填写」。</p>
+        <p v-else class="muted tiny">你还没有自己的插件，去「插件市场 → 我的创作」里先新建一个，或切到「手动填写」。</p>
       </div>
 
       <!-- 手动填写 manifest -->
       <div v-if="mode === 'manual'" class="form">
-        <PluginImport @load="item => Object.assign(form, { userTemplate: '' }, item)" />
         <label class="field-row">
           <span class="field-row__label">插件标识</span>
           <input v-model="form.toolId" class="field" type="text" spellcheck="false" placeholder="如 poetry-check" />
@@ -202,13 +214,13 @@ async function submit() {
           <input v-model="form.description" class="field" type="text" maxlength="500" placeholder="一句话说明这个插件做什么" />
         </label>
         <label class="field-row">
-          <span class="field-row__label">XW/1 脚本或系统提示词</span>
+          <span class="field-row__label">快捷工作流（兼容 XW/1）或系统提示词</span>
           <textarea v-model="form.systemPrompt" class="field code" spellcheck="false" placeholder="定义这个插件的角色与行为……"></textarea>
         </label>
         <label class="field-row">
           <span class="field-row__label">用户模板（仅提示词插件）</span>
           <textarea v-model="form.userTemplate" class="field code" spellcheck="false" placeholder="{{note}}{{selection}}"></textarea>
-          <span v-pre class="field-row__hint muted">可用变量：{{note}} {{selection}} {{siblings}} {{title}}。</span>
+          <span v-pre class="field-row__hint muted">{{selected}} 必选选区，{{note}} 处理后的上下文，{{selection}} 旧版选区，{{siblings}} 同目录摘要，{{title}} 标题。</span>
         </label>
         <label class="toggle-line">
           <input v-model="form.insertable" type="checkbox" />
@@ -216,14 +228,17 @@ async function submit() {
         </label>
       </div>
 
+      <div class="form"><strong>他人可引用的字段</strong>
+        <span v-if="!shared.length" class="muted">没有开放字段</span>
+        <span v-for="f in shared" :key="f.key">{{f.label}} · {{f.type}} {{f.description}}</span>
+        <small class="muted">仅分享定义与依赖。请检查模板和说明中没有私人笔记或凭据。</small>
+      </div>
       <!-- 分类与标签（两种模式都需要） -->
       <div class="form form--meta">
         <label class="field-row">
           <span class="field-row__label">分类</span>
-          <select v-model.number="form.category" class="field">
-            <option v-for="c in CATEGORIES" :key="c.value" :value="c.value">{{ c.label }}</option>
-          </select>
-          <span class="field-row__hint muted">按笔记类型归类，方便别人在书写习惯里按类型开启。</span>
+          <AppSelect :model-value="form.category" :options="categoryOptions" aria-label="分类" @update:model-value="pickCategory" />
+          <span class="field-row__hint muted">按主要用途归类，方便用户查找。</span>
         </label>
         <label class="field-row">
           <span class="field-row__label">标签（可选，逗号分隔）</span>
@@ -256,7 +271,7 @@ async function submit() {
 .dialog {
   position: relative;
   width: min(560px, 100%);
-  max-height: 88vh;
+  max-height: 80vh;
   overflow-y: auto;
   padding: var(--sp-5);
 }

@@ -78,6 +78,9 @@ import java.util.zip.ZipOutputStream;
 @Service
 public class NoteServiceImpl implements NoteService {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.example.mynote.plugin.PluginStore pluginStore;
+
     private static final Logger log = LoggerFactory.getLogger(NoteServiceImpl.class);
 
     /**
@@ -280,6 +283,7 @@ public class NoteServiceImpl implements NoteService {
     public void delete(Long id) {
         Long userId = UserContext.require();
         NoteDO note = requireNote(id, userId);
+        pluginStore.forgetNote(userId,note.getId());
         note.setDeleted(true);
         note.setDeleteTime(LocalDateTime.now());
         noteDAO.save(note);
@@ -353,6 +357,7 @@ public class NoteServiceImpl implements NoteService {
         List<NoteDO> notes = requireOwnedNotes(dto.getIds(), userId);
         LocalDateTime now = LocalDateTime.now();
         for (NoteDO note : notes) {
+            pluginStore.forgetNote(userId,note.getId());
             note.setDeleted(true);
             note.setDeleteTime(now);
         }

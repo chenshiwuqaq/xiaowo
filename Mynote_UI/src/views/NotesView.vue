@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AppSelect from '@/components/common/AppSelect.vue'
 /**
  * 书写页：整个产品的核心工作区。
  *
@@ -117,6 +118,9 @@ function syncFromCurrent() {
     programmaticSync = false
   })
 }
+
+// 插件的选区只属于当前笔记，即使两篇笔记的正文相同也不能复用。
+watch(() => notes.current?.id, () => notes.setSelection(''), { flush: 'sync' })
 
 async function openNote(id: number) {
   if (notes.dirty && notes.current?.id) {
@@ -461,8 +465,8 @@ async function removeDiagram(d: Diagram) {
 }
 
 // ---------- AI 面板 ----------
-function onInsert(text: string) {
-  editorRef.value?.insertText(text)
+function onInsert(text: string, pluginResult = false) {
+  editorRef.value?.insertText(text, pluginResult)
   notes.markDirty()
 }
 
@@ -1029,9 +1033,7 @@ const TYPE_OPTIONS = notes.NOTE_TYPES
       <div class="diagram__form">
         <label class="diagram__field">
           <span>图类型</span>
-          <select v-model="diagramType" class="field">
-            <option v-for="t in DIAGRAM_TYPES" :key="t.value" :value="t.value">{{ t.label }}</option>
-          </select>
+          <AppSelect v-model="diagramType" :options="DIAGRAM_TYPES" aria-label="图类型" />
         </label>
         <label class="diagram__field">
           <span>标题</span>

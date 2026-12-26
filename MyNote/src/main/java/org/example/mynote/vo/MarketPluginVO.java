@@ -68,4 +68,10 @@ public class MarketPluginVO implements Serializable {
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
+    private org.example.mynote.plugin.PluginSpec spec;
+    private String pluginId;
+    private boolean official;
+    private String scope;
+    private Long marketId;
+    private String derivedFrom;
 }

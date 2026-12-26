@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { exampleValue, dependencies, host, impact, noteLabels, operations, type Spec } from '@/api/composition'
 import { marketApi } from '@/api'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { MarketComment, MarketPluginDetail } from '@/api/types'
 import { useUserStore } from '@/stores/user'
 
-const props = defineProps<{ pluginId: number | null }>()
+const props = defineProps<{ pluginId: number | null; resolvedScope?:string }>()
 
 const emit = defineEmits<{
   (e: 'close'): void
@@ -82,12 +83,29 @@ async function usePlugin() {
   if (!detail.value || useBusy.value) return
   useBusy.value = true
   try {
-    const state = await marketApi.use(detail.value.id)
+    const d=detail.value
+    const catalog=await host.catalog()
+    const requirements=dependencies(d.spec)
+    const targets=[...Object.values(d.spec?.variables??{}).map(v=>v.target),...(d.spec?.steps.flatMap(s=>s.target?[s.target]:[])??[])]
+    const issues=targets.flatMap(t=>{
+      const m=catalog.find(r=>r.target.pluginId===t.pluginId&&r.target.toolKey===t.toolKey)
+      return !m?['请安装 '+t.name]:!m.enabled?['请启用 '+t.name]:!m.connected?['请连接 '+t.name]:m.target.major!==t.major?['版本不兼容 '+t.name]:[]
+    })
+    const message=[scope(d.scope),...requirements,...issues,await impact(d.pluginId),'安装后，读取其他插件的字段仍需你单独授权。'].filter(Boolean).join('\n')
+    if(!await ElMessageBox.confirm(message,'核对安装范围',{confirmButtonText:'确认安装',cancelButtonText:'取消',customClass:'plugin-preview'}).then(()=>true,()=>false))return
+    const bind=d.legacyCopyId!=null && await ElMessageBox.confirm(
+      '发现运行标识和模板相同的旧副本。绑定后会采用此作者的版本，沿用旧运行入口。单独安装会保留原副本。',
+      '将旧副本绑定至 '+d.authorName+' 的「'+d.name+'」？',
+      {confirmButtonText:'绑定并更新',cancelButtonText:'单独安装',distinguishCancelAndClose:true}
+    ).then(()=>true,reason=>reason==='cancel'?false:null)
+    if(bind===null)return
+    const state = bind ? await marketApi.rebind(d.id,d.legacyCopyId!) : await marketApi.use(d.id)
+    d.legacyCopyId=undefined
     detail.value.used = true
     detail.value.useCount = state.useCount
     emit('changed')
     ElMessage.success(
-      '插件已在「我的插件」中，请到「书写习惯」为笔记类型开启',
+      '可在「已安装」管理插件，到笔记页选择「显示全部已启用插件」即可试用',
     )
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '使用失败')
@@ -96,11 +114,17 @@ async function usePlugin() {
   }
 }
 
+function scope(s?:string){
+  const flow=detail.value?.spec?.steps.length
+  return (props.resolvedScope??s)?.split(' · ').map(x=>flow&&x==='selection'?noteLabels.selected:noteLabels[x]??x).join(' · ')
+}
+function shared(s?:Spec){return s?.outputs.filter(f=>f.open).map(f=>f.label).join('、')||'无'}
 function buildManifest(): string {
   const d = detail.value
   if (!d) return ''
   return JSON.stringify(
     {
+      spec:d.spec,
       toolId: d.toolId,
       name: d.name,
       description: d.description ?? '',
@@ -116,7 +140,7 @@ function buildManifest(): string {
 async function copyJson() {
   try {
     await navigator.clipboard.writeText(buildManifest())
-    ElMessage.success('manifest JSON 已复制，去「设置 → AI 插件 → 导入 JSON」粘贴即可')
+    ElMessage.success('已复制插件 JSON，可在「我的创作」新建插件时导入')
   } catch {
     ElMessage.warning('复制失败，请手动选择 JSON 文本复制')
   }
@@ -204,26 +228,36 @@ function fmtTime(raw?: string | null): string {
           <span class="stat">⬇ {{ detail.useCount }} 人使用</span>
         </div>
 
+        <p v-if="detail.status === 0" class="muted d-offline">该发布已下架，仅作者可见；重新上架后才能被点爱心、评论和安装使用。</p>
+
         <div class="d-ops">
-          <button type="button" class="btn" :class="{ 'like-on': detail.liked }" :disabled="likeBusy" @click="toggleLike">
+          <button type="button" class="btn" :class="{ 'like-on': detail.liked }" :disabled="likeBusy || detail.status === 0" @click="toggleLike">
             {{ detail.liked ? '取消爱心' : '点爱心' }}
           </button>
-          <button type="button" class="btn" :disabled="useBusy" @click="usePlugin">
-            {{ detail.used ? '再次安装' : '安装使用' }}
+          <button type="button" class="btn btn--primary" :disabled="useBusy || detail.status === 0" @click="usePlugin">
+            {{ detail.used ? '安装或更新' : '安装使用' }}
           </button>
-          <button type="button" class="btn btn--primary" @click="copyJson">复制 JSON</button>
+          <button type="button" class="btn" @click="copyJson">复制 JSON</button>
         </div>
 
         <section class="d-sec">
-          <h3 class="d-sec__title">插件设定（manifest）</h3>
+          <h3 class="d-sec__title">{{detail.capabilityLabel}} · 使用说明</h3>
+          <p>读取与去向 · {{scope(detail.scope)}}</p>
+          <p>依赖 · {{dependencies(detail.spec).join('、')||'无'}}</p>
+          <p>他人可引用的字段 · {{shared(detail.spec)}} {{detail.spec?.purpose}}</p>
+          <p>输入 · {{detail.spec?.inputs.map(f=>f.label).join('、')||'按上方读取范围'}} → 输出 · 文本预览</p>
+          <p class="muted">格式示例 · {{detail.spec?.inputs.length?detail.spec.inputs.map(f=>f.label+' = '+exampleValue(f.type)).join('，'):'「观察先于解释」'}} → {{detail.spec?.outputs.length?detail.spec.outputs.map(f=>f.label+' = '+exampleValue(f.type)).join('，'):'「处理后的文本」'}}（未运行）</p>
+          <p class="muted">已安装版本不会自动更改。可在「已安装」中手动更新。</p>
+          <ol v-if="detail.spec?.steps.length"><li v-for="s in detail.spec.steps" :key="s.stepId">{{s.label||s.target?.name||operations[s.op]}} {{s.arg}}</li></ol>
+          <template v-else>
           <div class="d-field">
-            <span class="d-field__label">{{ detail.systemPrompt?.trimStart().startsWith('#!xw/') ? 'XW/1 脚本' : '系统提示词' }}</span>
+            <span class="d-field__label">{{ detail.systemPrompt?.trimStart().startsWith('#!xw/') ? '快捷工作流（兼容 XW/1）' : '系统提示词' }}</span>
             <pre class="d-code">{{ detail.systemPrompt || '（空）' }}</pre>
           </div>
-          <div class="d-field">
+          <div v-if="!detail.systemPrompt.startsWith('#!xw/')" class="d-field">
             <span class="d-field__label">用户模板</span>
             <pre class="d-code">{{ detail.userTemplate || DEFAULT_TEMPLATE }}</pre>
-          </div>
+          </div></template>
         </section>
 
         <section class="d-sec">
@@ -271,7 +305,7 @@ function fmtTime(raw?: string | null): string {
 .dialog {
   position: relative;
   width: min(640px, 100%);
-  max-height: 86vh;
+  max-height: 80vh;
   overflow-y: auto;
   padding: var(--sp-5);
 }
@@ -378,6 +412,12 @@ function fmtTime(raw?: string | null): string {
   flex-wrap: wrap;
 }
 
+.d-offline {
+  margin: var(--sp-3) 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
 .like-on {
   color: color-mix(in srgb, var(--danger) 78%, var(--ink));
   border-color: color-mix(in srgb, var(--danger) 40%, transparent);
@@ -390,6 +430,15 @@ function fmtTime(raw?: string | null): string {
   border-top: 1px solid var(--paper-line);
 }
 
+.d-sec > p, .d-sec > ol {
+  line-height: 1.7;
+  font-size: 14px;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.d-sec > ol {
+  padding-left: 1.5em;
+}
 .d-sec__title {
   font-size: 14px;
   margin-bottom: var(--sp-3);

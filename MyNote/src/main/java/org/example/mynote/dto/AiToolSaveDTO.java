@@ -21,6 +21,10 @@ public class AiToolSaveDTO implements Serializable {
      */
     private Long id;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private org.example.mynote.plugin.PluginStore.Definition installation;
+    private Long forkOf;
+
     /**
      * 插件标识，账号内唯一
      */
@@ -65,4 +69,5 @@ public class AiToolSaveDTO implements Serializable {
      * 排序号
      */
     private Integer sortOrder;
+    private org.example.mynote.plugin.PluginSpec spec;
 }

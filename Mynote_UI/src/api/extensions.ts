@@ -18,6 +18,8 @@ export interface ToolSchema {
 }
 
 export interface ExtensionTool {
+  outputSchema?: ToolSchema
+  outputs?: import('./composition').Field[]
   name: string
   description: string
   inputSchema: ToolSchema
@@ -34,7 +36,13 @@ export interface ExtensionManifest {
   tools: ExtensionTool[]
 }
 
+export interface Connection { id:number; name:string; endpoint:string }
 export interface Release {
+  official?:boolean
+  pluginId: string
+  authorName: string
+  enabled: boolean
+  connectionId?: number
   id: number
   authorId: number
   mine: boolean
@@ -42,6 +50,24 @@ export interface Release {
   installed: boolean
   manifest: ExtensionManifest
   createdAt: string
+  likeCount: number
+  commentCount: number
+  useCount: number
+  liked: boolean
+}
+
+export interface ExtensionComment {
+  id: number
+  userId: number
+  userName: string
+  userAvatar?: string | null
+  content: string
+  createdAt: string
+}
+
+export interface ExtensionLikeState {
+  liked: boolean
+  likeCount: number
 }
 
 export interface RunLog {
@@ -51,6 +77,12 @@ export interface RunLog {
 }
 
 export const extensionApi = {
+  connections: () => get<Connection[]>('/extensions/connections'),
+  connect: (name:string,endpoint:string) => post('/extensions/connections',{name,endpoint}),
+  revoke: (id:number) => del('/extensions/connections/'+id),
+  bind: (id:number,connectionId:number|null) => put('/extensions/'+id+'/binding',{connectionId}),
+  enable: (id:number,enabled:boolean) => put('/extensions/'+id+'/enabled',{enabled}),
+  simulate: (id:number,tool:string,args:unknown) => post('/extensions/'+id+'/simulate',{tool,args}),
   list: () => get<Release[]>('/extensions'),
   logs: () => get<RunLog[]>('/extensions/logs'),
   upload(file: File) {
@@ -63,6 +95,11 @@ export const extensionApi = {
   publish: (id: number, published: boolean) => put(`/extensions/${id}/publish`, { published }),
   install: (id: number, permissions: string[]) => put(`/extensions/${id}/install`, { permissions }),
   uninstall: (id: number) => del(`/extensions/${id}/install`),
+  like: (id: number) => post<ExtensionLikeState>(`/extensions/${id}/like`),
+  comments: (id: number) => get<ExtensionComment[]>(`/extensions/${id}/comments`),
+  comment: (id: number, content: string) => post<ExtensionComment>(`/extensions/${id}/comments`, { content }),
+  deleteComment: (commentId: number) => del<void>(`/extensions/comments/${commentId}`),
+  removeRelease: (id: number) => del<void>(`/extensions/${id}`),
   async download(release: Release) {
     const { blob } = await download({ url: `/extensions/${release.id}/download` })
     if (blob.type.includes('json')) throw Error('无法下载插件包，请刷新后重试')

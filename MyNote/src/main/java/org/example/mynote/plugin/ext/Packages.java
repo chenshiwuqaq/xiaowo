@@ -65,7 +65,7 @@ public class Packages {
     List<Manifest.Tool> discover(String endpoint) {
         List<Manifest.Tool> list = new ArrayList<>();
         for (var t : remote.discover(endpoint))
-            list.add(new Manifest.Tool(t.get("name").asText(),t.path("description").asText(""),t.get("inputSchema")));
+            list.add(new Manifest.Tool(t.get("name").asText(),t.path("description").asText(""),t.get("inputSchema"),t.get("outputSchema"),List.of()));
         return list;
     }
 
@@ -73,8 +73,14 @@ public class Packages {
         validate(manifest);
         if (!"mcp".equals(manifest.runtime())) throw new BizException("请选择 MCP");
         var actual = discover(manifest.endpoint());
-        if (!actual.containsAll(manifest.tools())) throw new BizException("远程工具定义不匹配，请重新发现");
-        store.create(user,manifest,null);
+        verify(manifest,actual);
+        store.create(user,manifest.portable(),null);
+    }
+
+    static void verify(Manifest m,List<Manifest.Tool> actual) {
+        for (var t:m.tools()) if (actual.stream().noneMatch(a->a.name().equals(t.name()) && Manifest.portableSchema(a.inputSchema()).equals(Manifest.portableSchema(t.inputSchema()))
+                && (t.outputSchema()==null || Manifest.portableSchema(t.outputSchema()).equals(Manifest.portableSchema(a.outputSchema())))))
+            throw new BizException("远程工具定义不匹配，请重新发现："+t.name());
     }
 
     byte[] download(long user,long id) {
@@ -82,7 +88,7 @@ public class Packages {
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
             zip.putNextEntry(new ZipEntry("manifest.json"));
-            zip.write(json.writeValueAsBytes(item.manifest()));
+            zip.write(json.writeValueAsBytes(item.manifest().portable()));
             if (item.source()!=null) {
                 zip.putNextEntry(new ZipEntry("index.js"));
                 zip.write(item.source().getBytes(StandardCharsets.UTF_8));

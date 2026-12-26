@@ -97,12 +97,10 @@ function fmt(n: number): string {
       <div class="caliber">
         <p class="caliber__label">作品总字数</p>
         <p class="caliber__num metric">{{ fmt(props.totalWords) }}</p>
-        <p class="caliber__note muted">现存笔记的字数之和——删掉的不会算在这里。</p>
       </div>
       <div class="caliber">
         <p class="caliber__label">累计书写</p>
         <p class="caliber__num metric">{{ fmt(props.writtenWords) }}</p>
-        <p class="caliber__note muted">写过的每个字都算数，删改重写也计入，所以它更大。</p>
       </div>
     </div>
 

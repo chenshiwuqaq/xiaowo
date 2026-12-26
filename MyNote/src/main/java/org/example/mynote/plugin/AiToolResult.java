@@ -20,6 +20,11 @@ public class AiToolResult {
     private final String renderType;
 
     private final Object data;
+    // Internal projection only. The registry serializes data separately.
+    private Map<String,com.fasterxml.jackson.databind.JsonNode> fields=Map.of();
+    public Map<String,com.fasterxml.jackson.databind.JsonNode> fields() {return fields;}
+    public AiToolResult fields(Map<String,com.fasterxml.jackson.databind.JsonNode> values) {fields=values; return this;}
+    public static AiToolResult of(String kind,Object data) {return new AiToolResult(kind,data);}
 
     private AiToolResult(String renderType, Object data) {
         this.renderType = renderType;

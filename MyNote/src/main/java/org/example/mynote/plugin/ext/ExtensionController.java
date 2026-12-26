@@ -14,9 +14,58 @@ import java.util.*;
 public class ExtensionController {
     private final ExtensionStore store;
     private final Packages packages;
+    private final ExtensionRuntime runtime;
+    public record Personal(String name,String endpoint) {}
+    public record Binding(Long connectionId) {}
+    public record Enabled(boolean enabled) {}
+    public record Sample(String tool, com.fasterxml.jackson.databind.JsonNode args) {}
+
+    @PostMapping("/{id}/simulate")
+    public Result<Object> simulate(@PathVariable long id,@RequestBody Sample sample) {
+        return Result.ok(runtime.simulate(UserContext.require(),id,sample.tool(),sample.args()).getData());
+    }
+
+    @GetMapping("/connections")
+    public Result<List<ExtensionStore.Connection>> connections() {
+        return Result.ok(store.connections(UserContext.require()));
+    }
+
+    @PostMapping("/connections")
+    public Result<Void> connect(@RequestBody Personal request) {
+        long user=UserContext.require();
+        packages.discover(request.endpoint());
+        store.addConnection(user,request.name(),request.endpoint());
+        return Result.ok();
+    }
+
+    @DeleteMapping("/connections/{id}")
+    public Result<Void> revoke(@PathVariable long id) {
+        store.revoke(UserContext.require(),id);
+        return Result.ok();
+    }
+
+    @PutMapping("/{id}/enabled")
+    public Result<Void> enable(@PathVariable long id,@RequestBody Enabled request) {
+        store.enable(UserContext.require(),id,request.enabled());
+        return Result.ok();
+    }
+
+    @PutMapping("/{id}/binding")
+    public Result<Void> bind(@PathVariable long id,@RequestBody Binding request) {
+        long user=UserContext.require();
+        var m=store.download(user,id).manifest();
+        if (!"mcp".equals(m.runtime())) throw ExtensionStore.missing();
+        if (request.connectionId()!=null) {
+            var c=store.connections(user).stream().filter(x->request.connectionId().equals(x.id())).findFirst().orElseThrow(ExtensionStore::missing);
+            Packages.verify(m,packages.discover(c.endpoint()));
+        }
+        store.bind(user,id,request.connectionId());
+        return Result.ok();
+    }
     public record Endpoint(String endpoint) {}
     public record Publication(boolean published) {}
     public record Grants(Set<String> permissions) {}
+    public record Content(String content) {}
 
     @GetMapping
     public Result<List<ExtensionStore.Listing>> catalog() {
@@ -62,6 +111,33 @@ public class ExtensionController {
     @DeleteMapping("/{id}/install")
     public Result<Void> uninstall(@PathVariable long id) {
         store.uninstall(UserContext.require(),id);
+        return Result.ok();
+    }
+
+    @PostMapping("/{id}/like")
+    public Result<ExtensionStore.LikeState> like(@PathVariable long id) {
+        return Result.ok(store.like(UserContext.require(), id));
+    }
+
+    @GetMapping("/{id}/comments")
+    public Result<List<ExtensionStore.Comment>> comments(@PathVariable long id) {
+        return Result.ok(store.comments(UserContext.require(), id));
+    }
+
+    @PostMapping("/{id}/comments")
+    public Result<ExtensionStore.Comment> comment(@PathVariable long id, @RequestBody Content request) {
+        return Result.ok(store.comment(UserContext.require(), id, request == null ? "" : request.content()));
+    }
+
+    @DeleteMapping("/comments/{commentId}")
+    public Result<Void> deleteComment(@PathVariable long commentId) {
+        store.deleteComment(UserContext.require(), commentId);
+        return Result.ok();
+    }
+
+    @DeleteMapping("/{id}")
+    public Result<Void> remove(@PathVariable long id) {
+        store.remove(UserContext.require(), id);
         return Result.ok();
     }
 

@@ -6,10 +6,9 @@ import PasswordSection from '@/components/settings/PasswordSection.vue'
 import AppearanceSection from '@/components/settings/AppearanceSection.vue'
 import WritingSection from '@/components/settings/WritingSection.vue'
 import AiModelSection from '@/components/settings/AiModelSection.vue'
-import AiToolSection from '@/components/settings/AiToolSection.vue'
 import Mascot from '@/components/Mascot.vue'
 
-type SectionKey = 'profile' | 'password' | 'appearance' | 'writing' | 'ai' | 'plugins'
+type SectionKey = 'profile' | 'password' | 'appearance' | 'writing' | 'ai'
 
 const userStore = useUserStore()
 
@@ -20,7 +19,6 @@ const sections: { key: SectionKey; title: string; desc: string }[] = [
   { key: 'appearance', title: '外观主题', desc: '主色、书页与陪伴小兽' },
   { key: 'writing', title: '书写习惯', desc: '天气城市、字数目标与正文字号' },
   { key: 'ai', title: 'AI 模型', desc: '服务商、密钥与连通测试' },
-  { key: 'plugins', title: 'AI 插件', desc: '自己写声明式 AI 工具' },
 ]
 
 const active = ref<SectionKey>('profile')
@@ -83,12 +81,6 @@ onMounted(() => {
               <path d="M4.5 19.5l1-4L16 5a2.2 2.2 0 0 1 3.1 3.1L8.5 18.5l-4 1Z" />
               <path d="M14.5 6.5l3 3" />
             </template>
-            <template v-else-if="item.key === 'plugins'">
-              <rect x="5" y="5" width="6" height="6" rx="1.4" />
-              <rect x="13" y="5" width="6" height="6" rx="1.4" />
-              <rect x="5" y="13" width="6" height="6" rx="1.4" />
-              <rect x="13" y="13" width="6" height="6" rx="1.4" />
-            </template>
             <template v-else>
               <path d="M12 4.5l1.7 4.3 4.3 1.7-4.3 1.7L12 16.5l-1.7-4.3-4.3-1.7 4.3-1.7L12 4.5Z" />
               <path d="M18.5 16.5l.7 1.8 1.8.7-1.8.7-.7 1.8-.7-1.8-1.8-.7 1.8-.7.7-1.8Z" />
@@ -108,7 +100,6 @@ onMounted(() => {
           <AppearanceSection v-else-if="active === 'appearance'" />
           <WritingSection v-else-if="active === 'writing'" />
           <AiModelSection v-else-if="active === 'ai'" />
-          <AiToolSection v-else />
         </div>
       </main>
     </div>

@@ -24,6 +24,8 @@ npm run dev
 | 笔记组织、导入与导出 | [书写页](src/views/NotesView.vue) |
 | Markdown 编辑与图片上传 | [编辑器](src/components/notes/NoteEditor.vue) |
 | 对话与工具委托 | [AI 助手](src/components/notes/AiPanel.vue) |
-| 插件上传、发布与安装 | [开发者中心](src/components/market/ExtensionCenter.vue) |
+| 统一发现、安装与服务连接 | [插件市场](src/views/MarketView.vue) · [个人管理](src/components/market/PluginLibrary.vue) |
+| 提示词、变量和快捷工作流 | [步骤与字段编辑器](src/components/market/SpecEditor.vue) · [运行与授权](src/components/notes/pluginRun.ts) |
+| 插件上传、发布与安装 | [开发者中心](src/components/market/DeveloperCenter.vue) |
 
 提交前运行 `npm run build`，检查类型和生产构建。

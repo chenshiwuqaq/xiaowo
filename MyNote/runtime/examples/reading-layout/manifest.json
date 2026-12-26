@@ -1,0 +1,24 @@
+{
+  "id":"reading-layout",
+  "name":"整理摘录排版",
+  "description":"将核心观点和原摘录排成 Markdown，仅读取传入的两个文本参数。",
+  "version":"1.0.0",
+  "runtime":"js",
+  "permissions":[],
+  "tools":[{
+    "name":"format",
+    "description":"为摘录添加观点和标题",
+    "inputSchema":{
+      "type":"object",
+      "properties":{
+        "point":{"type":"string","title":"核心观点","minLength":1},
+        "excerpt":{"type":"string","title":"原摘录","minLength":1}
+      },
+      "required":["point","excerpt"]
+    },
+    "outputs":[
+      {"key":"layout","source":"layout","label":"排版结果","description":"Markdown 文本","type":"text","required":true,"open":true},
+      {"key":"lines","source":"lines","label":"行数","type":"number","open":false}
+    ]
+  }]
+}

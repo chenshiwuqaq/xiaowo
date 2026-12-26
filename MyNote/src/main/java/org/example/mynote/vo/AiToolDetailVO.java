@@ -38,4 +38,8 @@ public class AiToolDetailVO implements Serializable {
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
+    private org.example.mynote.plugin.PluginSpec spec;
+    private String pluginId;
+    private Long marketId;
+    private String derivedFrom;
 }

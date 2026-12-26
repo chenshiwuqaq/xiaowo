@@ -1,6 +1,9 @@
 package org.example.mynote.service.impl;
 
 import org.example.mynote.common.BizException;
+import org.example.mynote.plugin.PluginSpec;
+import org.example.mynote.plugin.PluginStore;
+import org.example.mynote.plugin.PluginStore.Definition;
 import org.example.mynote.common.ResultCode;
 import org.example.mynote.dao.AiToolDAO;
 import org.example.mynote.dto.AiToolSaveDTO;
@@ -38,6 +41,9 @@ public class AiToolServiceImpl implements AiToolService {
      */
     private static final Set<String> RESERVED_IDS = Set.of("knowledge", "references");
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private PluginStore definitions;
+
     private final AiToolDAO aiToolDAO;
 
     public AiToolServiceImpl(AiToolDAO aiToolDAO) {
@@ -67,6 +73,9 @@ public class AiToolServiceImpl implements AiToolService {
             entity.setCreateTime(LocalDateTime.now());
         }
         org.example.mynote.plugin.Workflow.parse(dto.getSystemPrompt());
+        if (!isNew && !entity.getToolId().equals(dto.getToolId().trim())) throw new BizException("保存后不能修改运行标识");
+        var spec = dto.getSpec()==null ? PluginSpec.EMPTY : dto.getSpec();
+        spec.check(dto.getSystemPrompt(),dto.getUserTemplate());
         entity.setToolId(dto.getToolId().trim());
         entity.setName(dto.getName().trim());
         entity.setDescription(trimToNull(dto.getDescription()));
@@ -79,13 +88,25 @@ public class AiToolServiceImpl implements AiToolService {
         if (entity.getEnabled() == null) {
             entity.setEnabled(Boolean.TRUE);
         }
-        return toDetailVO(aiToolDAO.save(entity));
+        entity = aiToolDAO.save(entity);
+        if (definitions!=null) {
+            var prior = definitions.get("T",userId,entity.getId());
+            if (dto.getInstallation()==null && prior.marketId()!=null)
+                throw new BizException("市场安装的插件请另存为个人创作");
+            String parent = isNew && dto.getForkOf()!=null
+                    ? definitions.get("T",userId,require(userId,dto.getForkOf()).getId()).pluginId() : prior.derivedFrom();
+            var definition = dto.getInstallation()!=null ? dto.getInstallation()
+                    : new Definition(isNew ? java.util.UUID.randomUUID().toString() : prior.pluginId(),null,parent,spec);
+            definitions.put("T",userId,entity.getId(),definition);
+        }
+        return toDetailVO(entity);
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long userId, Long id) {
         require(userId, id);
+        definitions.remove("T",userId,id);
         aiToolDAO.deleteByIdAndUser(id, userId);
     }
 
@@ -134,6 +155,13 @@ public class AiToolServiceImpl implements AiToolService {
 
     private AiToolDetailVO toDetailVO(AiToolDO entity) {
         AiToolDetailVO vo = new AiToolDetailVO();
+        if (definitions!=null) {
+            var def=definitions.get("T",entity.getUserId(),entity.getId());
+            vo.setSpec(def.spec());
+            vo.setPluginId(def.pluginId());
+            vo.setMarketId(def.marketId());
+            vo.setDerivedFrom(def.derivedFrom());
+        }
         vo.setId(entity.getId());
         vo.setToolId(entity.getToolId());
         vo.setName(entity.getName());

@@ -68,6 +68,7 @@ public class ExtensionRuntime {
         Arguments.validate(tool.inputSchema(),args);
         long user = ctx.userId();
         if ("mcp".equals(m.runtime())) {
+            if (m.endpoint()==null) throw new BizException("请先在服务连接中核对并绑定个人 MCP 地址");
             String preview = tool.name()+"\n"+args.toPrettyString();
             var pending = authorize(user,id,req,m.endpoint(),preview,item.revision());
             if (pending != null) return pending;
@@ -75,9 +76,10 @@ public class ExtensionRuntime {
             StringJoiner text = new StringJoiner("\n");
             for (var part : response.path("content"))
                 if (part.path("text").isTextual()) text.add(part.get("text").textValue());
-            if (text.length()==0) text.add(response.has("structuredContent")
-                    ? response.get("structuredContent").toPrettyString() : "工具已执行，没有文本结果");
-            return AiToolResult.text(text.toString(),"",true);
+            var fields=tool.extract(response.get("structuredContent"),text.toString());
+            // A structured response may also contain private keys. Never stringify it as step text.
+            if (text.length()==0) text.add(fields.isEmpty() ? "工具已执行，没有文本结果" : store.encode(fields));
+            return AiToolResult.text(text.toString(),"",true).fields(fields);
         }
         ObjectNode input = json.createObjectNode().put("tool",tool.name());
         input.set("args",args);
@@ -102,11 +104,12 @@ public class ExtensionRuntime {
             if (!m.allows("ui")) throw new BizException("插件未申请界面权限");
             validateTable(output.get("ui"));
         }
+        var fields=tool.extract(output.get("outputs"),output.path("text").asText());
         if (output.has("storage")) {
             if (!m.allows("storage")) throw new BizException("插件未申请存储权限");
             store.save(user,item,output.get("storage"));
         }
-        return AiToolResult.extension(output.path("text").asText(),output.get("ui"));
+        return AiToolResult.extension(output.path("text").asText(),output.get("ui")).fields(fields);
     }
 
     private synchronized AiToolResult authorize(long user,String tool,AiToolRequest req,String destination,
@@ -127,6 +130,22 @@ public class ExtensionRuntime {
             throw new BizException("请求已变化或预览已过期，请重新预览");
         approvals.remove(user);
         return null;
+    }
+
+    public AiToolResult simulate(long user,long release,String name,JsonNode args) {
+        var item=store.download(user,release);
+        if (!"js".equals(item.manifest().runtime())) throw new BizException("仅支持本地 JS 模拟");
+        var t=item.manifest().tools().stream().filter(x->x.name().equals(name)).findFirst().orElseThrow(ExtensionStore::missing);
+        Arguments.validate(t.inputSchema(),args);
+        var input=json.createObjectNode().put("tool",name);
+        input.set("args",args);
+        if (item.manifest().allows("note.read")) input.putObject("note").put("title","阅读记录").put("content","观察先于解释");
+        if (item.manifest().allows("selection.read")) input.put("selection","观察先于解释");
+        if (item.manifest().allows("storage")) input.putObject("storage");
+        var out=js.run(item.source(),input);
+        if (out.has("request")) throw new BizException("模拟测试不会发起网络请求");
+        if (out.has("ui")) validateTable(out.get("ui"));
+        return AiToolResult.of("sample",Map.of("text",out.path("text"),"outputs",t.extract(out.get("outputs"),out.path("text").asText())));
     }
 
     private static void validateTable(JsonNode ui) {

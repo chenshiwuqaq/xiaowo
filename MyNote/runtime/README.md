@@ -36,6 +36,12 @@
 
 返回 request 只提出请求。宿主核对权限、地址及用户确认后才会访问目标，并将结果作为 response 注入新一次执行。同一次调用只允许一个请求。请勿把凭据放入上传的文件中。
 
+## 声明可复用字段
+
+下载 [整理摘录排版示例](examples/reading-layout.zip)，或查看 [清单](examples/reading-layout/manifest.json) 和 [代码](examples/reading-layout/index.js)。在工具的 outputs 数组里声明 key、label、description、type、source 和 open。type 支持 text、number、boolean、list（文本列表）。source 为 text 时读取整段展示文本，其他情况使用返回对象 outputs 下同名的字段。未开放的字段不会进入变量目录。读取私有存储的插件不能开放结果。
+
+在开发者中心进入版本详情，用 {"point":"观察先于解释","excerpt":"保留出处"} 模拟运行。检查 layout 中的两个标题及正文。模拟测试不发送网络请求。旧包依然可以仅返回文本和表格。安装后可在「已安装」绑定工具参数，也可在快捷工作流里分别选择上一步的观点和原始摘录。
+
 ## 支持的语法
 
 宿主用 Acorn 8.18.0 解析 JavaScript 源码，再逐个解释允许的语法结点。允许自定义算法，支持的语法和标准库范围如下。

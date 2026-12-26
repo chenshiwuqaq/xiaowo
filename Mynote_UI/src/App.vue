@@ -25,7 +25,7 @@ const bare = computed(() => route.meta.public === true)
 const NAV = [
   { path: '/home', label: '小窝', icon: 'home' },
   { path: '/notes', label: '书写', icon: 'pen' },
-  { path: '/market', label: '市场', icon: 'market' },
+  { path: '/market', label: '插件市场', icon: 'market' },
   { path: '/settings', label: '设置', icon: 'gear' },
 ]
 

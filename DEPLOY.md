@@ -14,15 +14,17 @@ git push origin master
 
 依赖、配置或其他目录有修改时，单独把对应文件加入提交。请勿提交本地密钥、上传目录、构建目录或真实用户数据。
 
-Jenkins 每两分钟检查一次 GitHub 的 master。只发布最新提交。电脑关机、睡眠或退出 Windows 登录时无法执行，恢复登录后会再次检查。服务器上的旧版本在此期间仍可使用。
+Jenkins 每两分钟在后台检查一次本机 `E:\deskTop\xiaowo` 的 `origin/master` 最新 Git 记录。空闲检查会出现在 Jenkins 历史里，但不会启动 Python、连接 GitHub 或部署。只有 Git 成功推送并在该记录写入 `update by push`、提交号与上次处理的不同，才会静默启动发布程序。程序会核对 GitHub master，提交号一致才会继续。
+
+请使用本仓库的 Git 命令行推送。提交、拉取、推送其他分支、其他电脑推送、推送时显示 `Everything up-to-date` 都不会触发部署。连续推送只处理检查时最新的一条记录。如果期间拉取了其他人的新提交，旧推送会被跳过。安装时以当前记录为起点，电脑需登录配置任务的 Windows 账户。
 
 ## 看结果
 
 打开 [Jenkins 任务](http://127.0.0.1:9090/job/xiaowo-github-master/)，进入最近一次构建的「控制台输出」。
 
 - `VERIFIED` 表示该提交已发布并通过公网检查。
-- `No changes` 表示没有新提交。
-- 构建失败时，查看 `%USERPROFILE%\AppData\Local\XiaowoCI\last.log`。可点击「立即构建」重试。要暂停自动发布，禁用这个 Jenkins 任务。
+- `No new local master push` 或 `No local master push` 表示没有待发布的本机推送。`No changes` 表示版本已上线。
+- 每次新推送只尝试一次。失败时查看 `%USERPROFILE%\AppData\Local\XiaowoCI\last.log`，修复后推送新的提交。「立即构建」也会检查推送记录。要暂停自动发布，禁用这个 Jenkins 任务。
 
 打开 [小窝](http://47.121.202.205/) 查看页面，或在 [线上版本](http://47.121.202.205/revision.txt) 核对提交号。首次自动发布成功后才有版本文件。
 

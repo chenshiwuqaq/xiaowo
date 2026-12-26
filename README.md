@@ -12,7 +12,7 @@
 
 写完一段话，感觉某个词用得太多了。你可以让小窝直接数一数。**这个例子不需要调用大模型。**
 
-1. 下载 [术语频次插件](MyNote/runtime/examples/word-count.zip)，在「插件市场 → 开发者中心」上传 ZIP，然后在「我的版本」里查看权限并安装。
+1. 下载 [术语频次插件](MyNote/runtime/examples/word-count.zip)，在「插件市场 → 开发者中心 → 我的插件」选择 JavaScript 类型并上传 ZIP，然后在「我的插件」里查看权限并安装。
 2. 新建笔记，写下这段话并保存。
 
    > 海风吹过晒网架，院子里响起一阵细碎的铃声。阿婆说，等海风停了，船就回来了。
@@ -40,11 +40,13 @@
 
 | 扩展方式 | 适合做什么 | 从这里开始 |
 | --- | --- | --- |
-| 提示词与工作流 | 固定审稿标准、整理提纲、生成行动清单 | [行动清单示例](Mynote_UI/src/plugins/agenda.json) |
+| 提示词与快捷工作流 | 固定审稿标准、整理提纲、生成行动清单 | [行动清单示例](Mynote_UI/src/plugins/agenda.json) |
 | JavaScript 插件 | 读取选区、统计术语、按自定义规则生成表格 | [示例源码](MyNote/runtime/examples/word-count/index.js) · [SDK 与运行限制](MyNote/runtime/README.md) |
 | MCP 工具 | 连接已有的 Python、Java 服务或团队工具 | [示例服务](MyNote/tools/mcp/writing_server.py) · [接入步骤](MyNote/tools/mcp/README.md) |
 
-JavaScript 插件由独立进程中的受限解释器运行。MCP 服务由作者或团队自行部署，需要先加入服务端允许列表，调用前可预览目标地址和参数并确认。
+在「插件市场」试用「整理读书摘录」，无需模型即可去重、加标题和预览。提示词还可插入已安装插件在当前笔记上的开放结果。详见[插件指南](PLUGINS.md)。
+
+JavaScript 插件由独立进程中的受限解释器运行。MCP 服务由作者或团队自行部署，需要先加入服务端允许列表，安装后在「服务连接」绑定个人地址，调用前核对目标地址和参数并确认。
 
 在开发者中心上传版本后，先自己试用。公开发布后，其他人可以在市场里找到它、检查源码和权限，再决定是否安装。想做第二个插件？从修改 [计数逻辑](MyNote/runtime/examples/word-count/index.js) 和 [版本声明](MyNote/runtime/examples/word-count/manifest.json) 开始。
 
@@ -52,7 +54,7 @@ JavaScript 插件由独立进程中的受限解释器运行。MCP 服务由作�
 
 需要 JDK 17、Maven 3.9、MySQL 8 和 Node.js 22.18+（建议 22.x）。前端使用 Vue 3、TypeScript 和 Vditor，后端使用 Spring Boot 和 JPA。
 
-1. **初始化数据库。** 仅在全新、空的 MySQL 实例中依次执行 [基础表](MyNote/sql/01_schema.sql)、[插件市场](MyNote/sql/08_market.sql) 和 [扩展表](MyNote/sql/10_extensions.sql)。默认库名为 `newnote`。需要示例素材时可再导入 [知识卡片](MyNote/sql/03_seed_knowledge.sql) 和 [参考文献](MyNote/sql/04_seed_reference.sql)。
+1. **初始化数据库。** 仅在全新、空的 MySQL 实例中依次执行 [基础表](MyNote/sql/01_schema.sql)、[插件市场](MyNote/sql/08_market.sql)、[扩展表](MyNote/sql/10_extensions.sql) 和 [组合与授权表](MyNote/sql/11_plugin_composition.sql)。默认库名为 `newnote`。需要示例素材时可再导入 [知识卡片](MyNote/sql/03_seed_knowledge.sql) 和 [参考文献](MyNote/sql/04_seed_reference.sql)。
 
    **已有数据请勿重跑初始化脚本。** 基础脚本会删表，示例素材脚本会清空对应表。
 

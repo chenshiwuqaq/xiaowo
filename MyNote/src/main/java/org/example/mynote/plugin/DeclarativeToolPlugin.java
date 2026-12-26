@@ -65,10 +65,16 @@ public class DeclarativeToolPlugin implements AiToolPlugin {
         if (runtime == null) {
             throw new BizException(ResultCode.AI_NOT_CONFIGURED);
         }
-        NoteContextBuilder.Context context = ctx.buildContext(request.getNoteId());
         String system = tool.getSystemPrompt() == null ? "" : tool.getSystemPrompt();
         String template = blank(tool.getUserTemplate()) ? DEFAULT_TEMPLATE : tool.getUserTemplate();
-        String user = render(template, context, request.getSelection());
+        var context = ctx.noteContextBuilder().build(ctx.userId(),request.getNoteId(),template.contains("{{siblings}}"));
+        String user = render(template, key -> switch(key) {
+            case "note" -> nvl(context.getNoteBlock());
+            case "selection" -> nvl(request.getSelection());
+            case "siblings" -> nvl(context.getSiblingBlock());
+            case "title" -> context.getNote()==null?"":nvl(context.getNote().getTitle());
+            default -> throw new BizException("未绑定变量 "+key);
+        });
         if (user.isBlank()) {
             user = "请根据你的设定，对当前内容给出输出。";
         }
@@ -79,21 +85,14 @@ public class DeclarativeToolPlugin implements AiToolPlugin {
         return AiToolResult.text(answer, runtime.getModelName(), insertable());
     }
 
-    /**
-     * 模板变量替换。
-     *
-     * @param template  模板
-     * @param context   笔记上下文
-     * @param selection 选区
-     * @return 渲染结果
-     */
-    private String render(String template, NoteContextBuilder.Context context, String selection) {
-        String title = context.getNote() == null ? "" : nvl(context.getNote().getTitle());
-        return template
-                .replace("{{note}}", nvl(context.getNoteBlock()))
-                .replace("{{selection}}", nvl(selection))
-                .replace("{{siblings}}", nvl(context.getSiblingBlock()))
-                .replace("{{title}}", title);
+    static String render(String template, java.util.function.Function<String,String> lookup) {
+        var matcher=PluginSpec.TOKEN.matcher(template);
+        var out=new StringBuilder();
+        while (matcher.find()) {
+            matcher.appendReplacement(out,java.util.regex.Matcher.quoteReplacement(lookup.apply(matcher.group(1))));
+            if (out.length()>100000) throw new BizException("模型输入过长");
+        }
+        return matcher.appendTail(out).toString();
     }
 
     private static String nvl(String text) {

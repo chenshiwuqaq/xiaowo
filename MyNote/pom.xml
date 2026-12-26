@@ -88,7 +88,7 @@
             <resource><directory>src/main/resources</directory></resource>
             <resource>
                 <directory>sql</directory>
-                <includes><include>10_extensions.sql</include></includes>
+                <includes><include>10_extensions.sql</include><include>11_plugin_composition.sql</include></includes>
             </resource>
         </resources>
         <plugins>
