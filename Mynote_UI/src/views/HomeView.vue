@@ -247,6 +247,7 @@ const NOTE_TYPE_COLOR: Record<number, string> = { 1: '科研', 2: '生活', 3: '
 }
 
 .note-block {
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
