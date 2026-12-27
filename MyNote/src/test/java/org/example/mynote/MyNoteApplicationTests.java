@@ -205,6 +205,7 @@ class MyNoteApplicationTests {
         dto.setFeatureModels(Map.of("completion", model(createUser(), "foreign")));
         assertThrows(BizException.class, () -> profiles.updateSettings(dto));
         Long id = model(userId, "selected");
+        dto.setAiAutomatic(true);
         dto.setFeatureModels(Map.of("completion", id));
         profiles.updateSettings(dto);
         models.delete(userId, id);
@@ -252,9 +253,12 @@ class MyNoteApplicationTests {
     void predictionUsesOnlyCurrentDraftAndRejectsUnownedNotes() {
         var draft = new AiCompletionDTO(noteId, "临时标题", 3, "还剩", "放学了", null, 4L);
         assertThrows(BizException.class, () -> ai.completion(createUser(), draft));
+        model(userId, "quick");
         assertThrows(BizException.class, () -> ai.completion(userId, draft));
         verifyNoInteractions(client);
-        model(userId, "quick");
+        var prefs = settings();
+        prefs.setAiAutomatic(true);
+        profiles.updateSettings(prefs);
         when(client.complete(any(), anyList())).thenAnswer(call -> {
             java.util.List<OpenAiClient.Message> messages = call.getArgument(1);
             assertEquals(2, messages.size());
@@ -267,7 +271,23 @@ class MyNoteApplicationTests {
         assertEquals("三天。", ai.completion(userId, draft));
         doReturn("[SKIP]", "一\n二", "字".repeat(61)).when(client).complete(any(), anyList());
         for (int i = 0; i < 3; i++) assertEquals("", ai.completion(userId, draft));
+        prefs.setAiAutomatic(false);
+        profiles.updateSettings(prefs);
+        assertThrows(BizException.class, () -> ai.completion(userId, draft));
+        verify(client, times(4)).complete(any(), anyList());
         assertEquals("原文，原文", notes.findById(noteId).orElseThrow().getContent());
+    }
+
+    @Test
+    void completionQuotaIsPerAccountAndExpiresInASlidingWindow() {
+        var quota = new org.example.mynote.ai.CompletionQuota();
+        for (int i = 0; i < 6; i++) assertTrue(quota.take(1, i * 1000));
+        assertFalse(quota.take(1, 59999));
+        assertTrue(quota.take(2, 59999));
+        assertTrue(quota.take(1, 60000));
+        assertFalse(quota.take(1, 60999));
+        assertTrue(quota.take(1, 61000));
+        assertTrue(quota.take(1, 125000));
     }
 
     @Test

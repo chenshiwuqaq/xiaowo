@@ -168,6 +168,10 @@ public class AiConfigServiceImpl implements AiConfigService {
     @Override
     public AiRuntimeConfig forFeature(Long userId, String feature) {
         var user = users.findById(userId).orElseThrow(() -> new BizException(ResultCode.NOT_FOUND));
+        // 其他窗口可能还没有收到关闭联想的通知。
+        if ("completion".equals(feature) && !preferences.automatic(user.getAiFeatureMap())) {
+            throw new BizException("自动联想已关闭");
+        }
         Long id = preferences.modelId(user.getAiFeatureMap(), feature);
         if (id == null) return currentRuntime(userId);
         var config = aiConfigDAO.findFirstByIdAndUserId(id, userId);

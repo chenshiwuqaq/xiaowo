@@ -25,19 +25,35 @@ export function notifyPreferences() {
 }
 
 export function pauseDelay(before: string) {
-  return /[。！？；，、：…,.!?;:]$/.test(before) ? 600 : 1500
+  return /[。！？；，、：…,.!?;:]$/.test(before.trimEnd()) ? 800 : 1500
+}
+
+export function predictionInput(type: string, before: string) {
+  if (!['insertText', 'insertCompositionText', 'insertFromComposition', 'insertParagraph', 'insertLineBreak'].includes(type)) return false
+  return /(?:[\p{L}\p{N}].*?){4}/su.test(before.slice(-1200))
 }
 
 // 切换笔记会重建编辑器，自动请求额度仍按账号在本窗口内共享。
 const requests: number[] = []
 let owner: number | undefined
+let retryAt = 0
+export function predictionDelay(user: number, now = Date.now()) {
+  return owner === user ? Math.max(0, retryAt - now) : 0
+}
+
+export function predictionFailed(user: number, now = Date.now()) {
+  if (owner === user) retryAt = now + 30000
+}
+
 export function takePredictionSlot(user: number, now = Date.now()) {
+  if (predictionDelay(user, now)) return false
   if (user !== owner) {
     owner = user
     requests.length = 0
   }
   while (requests.length && now - requests[0]! >= 60000) requests.shift()
-  if (requests.length >= 10) return false
+  if (requests.length >= 6) return false
   requests.push(now)
+  retryAt = now + 4000
   return true
 }

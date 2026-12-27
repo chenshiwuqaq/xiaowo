@@ -32,6 +32,10 @@ public class AiPreferences {
         return id.longValue();
     }
 
+    public boolean automatic(String value) {
+        return account.read(value).path("automatic").booleanValue();
+    }
+
     public static BizException unavailable() {
         return new BizException("该功能指定的模型不可用，请到「个人设置 → AI 模型」重新选择");
     }

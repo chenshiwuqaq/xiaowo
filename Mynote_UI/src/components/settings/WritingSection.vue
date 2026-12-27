@@ -112,8 +112,17 @@ async function save() {
       <div class="field-row">
         <span class="field-row__label">AI 伴写</span>
         <label class="feature-check"><input v-model="companion.toolbar" type="checkbox" />悬停或选中文字时显示快捷栏</label>
-        <label class="feature-check"><input v-model="companion.automatic" type="checkbox" />停笔或输入标点后自动「猜你想写」</label>
-        <span class="field-row__hint muted">开启自动预测后，标题和光标附近的未保存草稿也会发给所选模型服务商，可能产生 API 费用。按 Tab 采纳，Esc 忽略。桌面端按 Alt + / 可手动打开快捷栏。</span>
+        <span class="field-row__hint muted">桌面端按 Alt + / 也可以打开快捷栏。</span>
+      </div>
+
+      <div class="field-row">
+        <label class="feature-check">
+          <input v-model="companion.automatic" type="checkbox" />
+          <strong>自动联想 · 猜你想写</strong>
+        </label>
+        <span class="field-row__hint muted">桌面端停笔后，光标旁会出现浅色建议。按 Tab 采纳，按 Esc 或继续输入即可忽略。未采纳的文字不会保存。</span>
+        <span class="field-row__hint muted">默认关闭。开启后，标题和光标附近的草稿会发送给所选模型服务商，可能产生费用。每个账号每分钟最多请求 6 次。</span>
+        <RouterLink class="field-row__hint" to="/settings?section=ai">设置联想使用的 AI 模型 →</RouterLink>
       </div>
 
       <div class="field-row">

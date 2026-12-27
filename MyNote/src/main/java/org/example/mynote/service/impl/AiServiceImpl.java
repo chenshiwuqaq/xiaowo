@@ -2,6 +2,7 @@ package org.example.mynote.service.impl;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.mynote.ai.AiRuntimeConfig;
+import org.example.mynote.ai.CompletionQuota;
 import org.example.mynote.ai.AiPreferences;
 import org.example.mynote.ai.NoteContextBuilder;
 import org.example.mynote.ai.OpenAiClient;
@@ -185,13 +186,16 @@ public class AiServiceImpl implements AiService {
 
     // 客户端取消请求时，上游模型可能仍在生成。避免同一个用户重复计费。
     private final java.util.Set<Long> predicting = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final CompletionQuota completionQuota = new CompletionQuota();
 
     @Override
     public String completion(Long userId, AiCompletionDTO dto) {
         if (!predicting.add(userId)) throw new BizException("上一次预测尚未结束，请稍后再试");
         try {
             var messages = contextBuilder.completion(userId, dto);
-            String text = openAiClient.complete(requireRuntime(userId, "completion"), messages).strip();
+            var model = requireRuntime(userId, "completion");
+            if (!completionQuota.take(userId, System.currentTimeMillis())) return "";
+            String text = openAiClient.complete(model, messages).strip();
             if (text.isEmpty() || text.equals("[SKIP]") || text.equals(dto.previous())
                     || text.codePointCount(0, text.length()) > 60 || text.contains("```")
                     || text.chars().anyMatch(Character::isISOControl)

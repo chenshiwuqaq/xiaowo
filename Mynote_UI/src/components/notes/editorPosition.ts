@@ -41,6 +41,29 @@ export function markdownOffset(editor: Vditor, selection: string, range: Range |
   if (unique >= 0 && unique === md.lastIndexOf(selection)) return unique
 }
 
+// textarea 的原生光标没有 Range。只在建议返回时测量一次，自动换行和滚动也要算入。
+export function textareaCursor(root: HTMLTextAreaElement) {
+  const style = getComputedStyle(root)
+  const box = root.getBoundingClientRect()
+  const mirror = document.createElement('div')
+  Object.assign(mirror.style, {
+    position: 'fixed', visibility: 'hidden', pointerEvents: 'none', whiteSpace: 'pre-wrap',
+    overflowWrap: 'break-word', wordBreak: style.wordBreak, boxSizing: 'border-box',
+    fontFamily: style.fontFamily, fontSize: style.fontSize, fontWeight: style.fontWeight,
+    fontStyle: style.fontStyle, lineHeight: style.lineHeight, letterSpacing: style.letterSpacing,
+    tabSize: style.tabSize, padding: style.padding, width: root.clientWidth + 'px',
+    top: box.top + root.clientTop - root.scrollTop + 'px',
+    left: box.left + root.clientLeft - root.scrollLeft + 'px',
+  })
+  const marker = document.createElement('span')
+  marker.textContent = '\u200b'
+  mirror.append(root.value.slice(0, root.selectionStart), marker)
+  document.body.append(mirror)
+  const rect = marker.getBoundingClientRect()
+  mirror.remove()
+  return rect
+}
+
 export function caret(editor: Vditor) {
   const root = surface(editor)
   if (!root || document.activeElement !== root || editor.vditor.hint.element.getClientRects().length) return
@@ -52,9 +75,8 @@ export function caret(editor: Vditor) {
     if (/^\s*(?:[-+*] |\d+[.)] |\|| {4}|\t)/.test(line) || line.includes('|')
       || (before.match(/^\s*(?:\x60{3}|~~~|\$\$)/gm)?.length ?? 0) % 2
       || (line.match(/\x60/g)?.length ?? 0) % 2 || (line.match(/\$/g)?.length ?? 0) % 2) return
-    const rect = root.getBoundingClientRect()
-    const top = rect.top + editor.getCursorPosition().top + parseFloat(getComputedStyle(root).paddingTop)
-    return { root, block: root, offset: root.selectionStart, before, after, rect: new DOMRect(rect.left + 12, top, 0, 24), inline: false }
+    return { root, block: root, offset: root.selectionStart, before, after,
+      get rect() { return textareaCursor(root) }, inline: !after.split('\n', 1)[0]?.trim() }
   }
   const range = editorRange(root)
   if (!range?.collapsed || !root.isContentEditable) return
@@ -71,7 +93,13 @@ export function caret(editor: Vditor) {
   tail.setStart(node, range.startOffset)
   const prefix = head.toString()
   const suffix = tail.toString()
-  const rect = range.getClientRects()[0] ?? el.getBoundingClientRect()
+  let rect = range.getClientRects()[0]
+  if (!rect) {
+    const last = Array.from(head.getClientRects()).at(-1)
+    const bounds = el.getBoundingClientRect()
+    rect = last ? new DOMRect(last.right, last.top, 0, last.height)
+      : new DOMRect(bounds.left, bounds.top, 0, parseFloat(getComputedStyle(el).lineHeight))
+  }
   // 只遍历附近段落，保留段落边界，避免逐键复制整篇长文。
   let before = prefix
   let after = suffix
@@ -87,7 +115,7 @@ export function caret(editor: Vditor) {
   }
   return {
     root, block, offset: prefix.length, before: before.replace(/\u200b/g, ''), after: after.replace(/\u200b/g, ''),
-    rect, inline: block !== root && !suffix.trim() && rect.width < 2,
+    rect, inline: !suffix.replace(/\u200b/g, '').trim() && rect.width < 2,
   }
 }
 
