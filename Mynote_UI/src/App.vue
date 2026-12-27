@@ -6,6 +6,7 @@
  * 登录页与 404 不显示顶栏，避免"还没进门就看到一整套后台导航"。
  */
 import TitleBadge from '@/components/TitleBadge.vue'
+import WelcomeGuide from '@/components/WelcomeGuide.vue'
 import { ElMessage } from 'element-plus'
 import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
@@ -136,6 +137,7 @@ onMounted(async () => {
     </main>
 
     <ThemeDrawer v-model:open="drawerOpen" />
+    <WelcomeGuide v-if="!bare && user.showWelcome" @dismiss="user.showWelcome = false" />
   </div>
 </template>
 

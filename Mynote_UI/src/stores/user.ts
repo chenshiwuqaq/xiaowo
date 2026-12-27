@@ -15,6 +15,8 @@ export const useUserStore = defineStore('user', () => {
   const token = ref<string>(getToken())
   const profile = ref<UserProfile | null>(null)
   const loading = ref(false)
+  // 仅本次注册成功后展示。登录、刷新和换设备都不会重新触发。
+  const showWelcome = ref(false)
   const growth = ref<Growth | null>(null)
   const growthError = ref('')
   const equippedTitle = computed(() => {
@@ -46,12 +48,13 @@ export const useUserStore = defineStore('user', () => {
   const logged = computed(() => Boolean(token.value))
   const displayName = computed(() => profile.value?.username || profile.value?.account || '朋友')
 
-  function adopt(result: LoginResult) {
+  function adopt(result: LoginResult, registered = false) {
     growth.value = null
     growthError.value = ''
     token.value = result.token
     profile.value = result.user
     setToken(result.token)
+    showWelcome.value = registered
   }
 
   async function login(account: string, password: string) {
@@ -70,7 +73,7 @@ export const useUserStore = defineStore('user', () => {
     loading.value = true
     try {
       const result = await authApi.register(payload)
-      adopt(result)
+      adopt(result, true)
       return result
     } finally {
       loading.value = false
@@ -153,6 +156,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function logout() {
+    showWelcome.value = false
     token.value = ''
     growth.value = null
     growthError.value = ''
@@ -170,6 +174,7 @@ export const useUserStore = defineStore('user', () => {
     profile,
     loading,
     logged,
+    showWelcome,
     displayName,
     login,
     register,
