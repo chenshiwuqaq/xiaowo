@@ -813,7 +813,7 @@ const DIAGRAM_TYPES = [
       </div>
 
       <div class="side__actions">
-        <button type="button" class="btn btn--primary" @click="createNote(notes.activeFolderId)">
+        <button type="button" data-guide="create" class="btn btn--primary" @click="createNote(notes.activeFolderId)">
           <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13" /></svg>
           新建笔记
         </button>

@@ -22,6 +22,8 @@ public interface UserService {
      */
     UserVO getProfile();
 
+    int moveGuide(int step);
+
     /**
      * 更新当前用户的昵称、邮箱、签名，其余字段（含 account）不动。
      *

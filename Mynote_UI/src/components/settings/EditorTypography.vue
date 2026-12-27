@@ -22,7 +22,7 @@ function adjustSize(event: WheelEvent) {
 <template>
   <div class="typography">
     <h3>编辑区字体</h3>
-    <AppSelect :model-value="theme.editorFont" :options="fonts" aria-label="编辑区字体"
+    <AppSelect data-guide="appearance" :model-value="theme.editorFont" :options="fonts" aria-label="编辑区字体"
       @update:model-value="theme.editorFont = editorFont($event).key">
       <template #label="{ option }">
         <span class="sample" :style="{ fontFamily: editorFont(option.value).stack }">

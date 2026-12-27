@@ -114,6 +114,7 @@ public class AuthServiceImpl implements AuthService {
         user.setWeatherCity(DEFAULT_WEATHER_CITY);
         user.setDailyGoal(DEFAULT_DAILY_GOAL);
         user.setFontSize(DEFAULT_FONT_SIZE);
+        account.startGuide(user);
         user.setStatus(STATUS_NORMAL);
         user.setCreateTime(now);
         user.setUpdateTime(now);
@@ -261,6 +262,7 @@ public class AuthServiceImpl implements AuthService {
         vo.setDailyGoal(user.getDailyGoal());
         vo.setFontSize(user.getFontSize());
         vo.setNoteTypes(account.noteTypes(user.getAiFeatureMap()));
+        vo.setGuideStep(account.guideStep(user.getAiFeatureMap()));
         vo.setAiFeatureMap(account.clientFlags(user.getAiFeatureMap()));
         vo.setCreateTime(user.getCreateTime());
         return vo;

@@ -116,7 +116,7 @@ async function save() {
       </div>
 
       <div class="field-row">
-        <label class="feature-check">
+        <label class="feature-check" data-guide="companion">
           <input v-model="companion.automatic" type="checkbox" />
           <strong>自动联想 · 猜你想写</strong>
         </label>

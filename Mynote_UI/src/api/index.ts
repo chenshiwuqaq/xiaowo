@@ -53,6 +53,7 @@ export const authApi = {
 
 /** 资料与设置接口 */
 export const userApi = {
+  moveGuide: (step: number) => put<number>('/user/guide', { step }),
   saveNoteType: (id: number | undefined, data: NoteTypeEdit) => id === undefined
     ? post<NoteTypes>('/user/note-types', data)
     : put<NoteTypes>(`/user/note-types/${id}`, data),

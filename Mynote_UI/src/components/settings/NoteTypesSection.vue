@@ -88,7 +88,7 @@ async function save() {
   <section class="card types">
     <div class="line">
       <h2>笔记类型</h2>
-      <button v-if="!draft" type="button" class="btn btn--primary btn--sm" :disabled="loading || !!loadError"
+      <button v-if="!draft" data-guide="types" type="button" class="btn btn--primary btn--sm" :disabled="loading || !!loadError"
         @click="edit()">＋ 新建类型</button>
     </div>
     <div v-if="loadError" class="line" role="alert">
@@ -122,7 +122,8 @@ async function save() {
         <p class="hint">勾选后会在该类型的 AI 助手中显示。可委托的插件也会进入助手的候选工具列表。</p>
         <input v-if="tools.length > 6" type="search" class="field" v-model="query" placeholder="搜索插件名称或说明" />
         <div class="plugins">
-          <label v-for="tool in filtered" :key="tool.id" class="choice plugin" :class="{ picked: draft.plugins.includes(tool.id) }">
+          <label v-for="(tool, i) in filtered" :key="tool.id" :data-guide="i === 0 ? 'plugins' : undefined"
+            class="choice plugin" :class="{ picked: draft.plugins.includes(tool.id) }">
             <input type="checkbox" v-model="draft.plugins" :value="tool.id" />
             <span>
               <strong>{{ tool.name }}</strong>

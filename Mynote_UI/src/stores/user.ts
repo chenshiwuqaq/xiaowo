@@ -15,8 +15,8 @@ export const useUserStore = defineStore('user', () => {
   const token = ref<string>(getToken())
   const profile = ref<UserProfile | null>(null)
   const loading = ref(false)
-  // 仅本次注册成功后展示。登录、刷新和换设备都不会重新触发。
-  const showWelcome = ref(false)
+  // 只在进入账号时恢复，后台刷新资料不能覆盖刚保存的引导进度。
+  const guideStep = ref(0)
   const growth = ref<Growth | null>(null)
   const growthError = ref('')
   const equippedTitle = computed(() => {
@@ -48,13 +48,13 @@ export const useUserStore = defineStore('user', () => {
   const logged = computed(() => Boolean(token.value))
   const displayName = computed(() => profile.value?.username || profile.value?.account || '朋友')
 
-  function adopt(result: LoginResult, registered = false) {
+  function adopt(result: LoginResult) {
     growth.value = null
     growthError.value = ''
     token.value = result.token
     profile.value = result.user
     setToken(result.token)
-    showWelcome.value = registered
+    guideStep.value = result.user.guideStep ?? 0
   }
 
   async function login(account: string, password: string) {
@@ -73,7 +73,7 @@ export const useUserStore = defineStore('user', () => {
     loading.value = true
     try {
       const result = await authApi.register(payload)
-      adopt(result, true)
+      adopt(result)
       return result
     } finally {
       loading.value = false
@@ -84,7 +84,9 @@ export const useUserStore = defineStore('user', () => {
     if (profile.value && !force) return profile.value
     if (!token.value) return null
     try {
-      profile.value = await userApi.profile()
+      const refreshed = await userApi.profile()
+      if (!profile.value) guideStep.value = refreshed.guideStep ?? 0
+      profile.value = refreshed
       await pullSettingsIntoTheme()
       return profile.value
     } catch (error) {
@@ -156,7 +158,7 @@ export const useUserStore = defineStore('user', () => {
   }
 
   function logout() {
-    showWelcome.value = false
+    guideStep.value = 0
     token.value = ''
     growth.value = null
     growthError.value = ''
@@ -174,7 +176,7 @@ export const useUserStore = defineStore('user', () => {
     profile,
     loading,
     logged,
-    showWelcome,
+    guideStep,
     displayName,
     login,
     register,

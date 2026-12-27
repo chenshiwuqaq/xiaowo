@@ -49,6 +49,7 @@ class MyNoteApplicationTests {
     @Autowired UserDAO users;
     @Autowired NoteDAO notes;
     @Autowired UserService profiles;
+    @Autowired org.example.mynote.service.AuthService auth;
     @Autowired NoteTypeService types;
     @Autowired StatsService stats;
     @Autowired NoteService library;
@@ -103,6 +104,38 @@ class MyNoteApplicationTests {
         dto.setFontSize(16);
         dto.setDailyGoal(500);
         return dto;
+    }
+
+    @Test
+    void onlyNewAccountsResumeTheGuideUntilTheyFinishOrSkip() {
+        assertEquals(0, profiles.getProfile().getGuideStep());
+        assertEquals(0, profiles.moveGuide(1));
+        var registration = new RegisterDTO();
+        registration.setAccount("welcomeDemo");
+        registration.setUsername("新用户");
+        registration.setPassword("example123");
+        registration.setEmail("welcome@example.test");
+        var fresh = auth.register(registration).getUser();
+        assertEquals(1, fresh.getGuideStep());
+        UserContext.set(fresh.getId());
+        assertEquals(2, profiles.moveGuide(2));
+        assertEquals(3, profiles.moveGuide(3));
+        assertEquals(2, profiles.moveGuide(2));
+        growth.checkIn();
+        var prefs = settings();
+        prefs.setAiToolbar(false);
+        prefs.setAiFeatureMap("{\"welcomeStepV1\":0}");
+        assertEquals(2, profiles.updateSettings(prefs).getGuideStep());
+        var login = new LoginDTO();
+        login.setAccount(registration.getAccount());
+        login.setPassword(registration.getPassword());
+        assertEquals(2, auth.login(login).getUser().getGuideStep());
+        assertThrows(BizException.class, () -> profiles.moveGuide(7));
+        assertEquals(0, profiles.moveGuide(0));
+        assertEquals(0, profiles.moveGuide(3));
+        assertEquals(0, auth.login(login).getUser().getGuideStep());
+        assertTrue(profiles.getProfile().getAiFeatureMap().contains("\"toolbar\":false"));
+        assertTrue(growth.current().xp() > 0);
     }
 
     @Test

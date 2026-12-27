@@ -114,7 +114,7 @@ onMounted(() => {
           <GrowthSection v-else-if="active === 'growth'" />
           <PasswordSection v-else-if="active === 'password'" />
           <AppearanceSection v-else-if="active === 'appearance'" />
-          <NoteTypesSection v-else-if="active === 'types'" />
+          <NoteTypesSection v-else-if="active === 'types'" :key="String(route.query.type ?? '')" />
           <WritingSection v-else-if="active === 'writing'" />
           <AiModelSection v-else-if="active === 'ai'" />
         </div>

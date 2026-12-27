@@ -174,6 +174,12 @@ public class UserServiceImpl implements UserService {
                 .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND, "用户不存在或已被删除"));
     }
 
+    @Override
+    @Transactional
+    public int moveGuide(int step) {
+        return account.moveGuide(lockCurrentUser(), step);
+    }
+
     private UserDO lockCurrentUser() {
         return userDAO.findLockedById(UserContext.require())
                 .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND));
@@ -203,6 +209,7 @@ public class UserServiceImpl implements UserService {
         vo.setDailyGoal(user.getDailyGoal());
         vo.setFontSize(user.getFontSize());
         vo.setNoteTypes(account.noteTypes(user.getAiFeatureMap()));
+        vo.setGuideStep(account.guideStep(user.getAiFeatureMap()));
         vo.setAiFeatureMap(account.clientFlags(user.getAiFeatureMap()));
         vo.setCreateTime(user.getCreateTime());
         return vo;

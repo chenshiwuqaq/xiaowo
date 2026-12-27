@@ -89,6 +89,7 @@ onMounted(async () => {
           v-for="item in NAV"
           :key="item.path"
           :to="item.path"
+          :data-guide="item.path === '/settings' ? 'settings' : undefined"
           class="nav__item"
           :class="{ 'nav__item--active': route.path === item.path }"
         >
@@ -137,7 +138,7 @@ onMounted(async () => {
     </main>
 
     <ThemeDrawer v-model:open="drawerOpen" />
-    <WelcomeGuide v-if="!bare && user.showWelcome" @dismiss="user.showWelcome = false" />
+    <WelcomeGuide v-if="!bare && user.guideStep && user.profile" :key="user.profile.id" />
   </div>
 </template>
 

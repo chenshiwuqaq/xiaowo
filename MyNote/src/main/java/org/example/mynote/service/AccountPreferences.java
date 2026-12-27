@@ -22,6 +22,8 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class AccountPreferences {
     private static final String TYPES = "noteTypesV1";
+    private static final String GUIDE = "welcomeStepV1";
+    private static final int GUIDE_STEPS = 6;
     static final String GROWTH = "writingGrowthV1";
     static final String EDITOR_FONT = "editorFont";
     public static final Set<String> EDITOR_FONTS = Set.of(
@@ -46,7 +48,29 @@ public class AccountPreferences {
         flags.remove(GROWTH);
         flags.remove(TYPES);
         flags.remove(EDITOR_FONT);
+        flags.remove(GUIDE);
         return flags.toString();
+    }
+
+    /** 仅注册时写入。没有进度表示老用户，或已经完成、跳过引导。 */
+    public void startGuide(UserDO user) {
+        user.setAiFeatureMap(read(user.getAiFeatureMap()).put(GUIDE, 1).toString());
+    }
+
+    public int guideStep(String value) {
+        int step = read(value).path(GUIDE).asInt(0);
+        return step > 0 && step <= GUIDE_STEPS ? step : 0;
+    }
+
+    public int moveGuide(UserDO user, int step) {
+        if (step < 0 || step > GUIDE_STEPS) throw new BizException("无效的引导步骤");
+        // 已经结束时忽略其他设备上迟到的进度更新。
+        if (guideStep(user.getAiFeatureMap()) == 0) return 0;
+        var root = read(user.getAiFeatureMap());
+        if (step == 0) root.remove(GUIDE);
+        else root.put(GUIDE, step);
+        user.setAiFeatureMap(root.toString());
+        return step;
     }
 
     public NoteTypes noteTypes(String value) {

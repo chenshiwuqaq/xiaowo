@@ -41,6 +41,13 @@ public class UserController {
         return Result.ok(userService.getProfile());
     }
 
+    public record GuideProgress(@jakarta.validation.constraints.NotNull Integer step) {}
+
+    @PutMapping("/guide")
+    public Result<Integer> moveGuide(@Valid @RequestBody GuideProgress progress) {
+        return Result.ok(userService.moveGuide(progress.step()));
+    }
+
     /**
      * 更新昵称、邮箱、签名；account 不接收也不可改，由 DTO 与实体双重保证。
      *

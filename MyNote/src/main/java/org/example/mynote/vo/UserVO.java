@@ -91,6 +91,8 @@ public class UserVO {
 
     private NoteTypes noteTypes;
 
+    private int guideStep;
+
     /**
      * 注册时间
      */
