@@ -1,12 +1,12 @@
 # 小窝笔记 Windows 客户端优化与功能完善方案
 
-**1.0.0-rc.2 已完成本地候选构建，尚未上线。** 程序提交 `7ab84ed`。本轮重做左侧导航与右侧页面，在编辑区旁提供 AI 助手，接入网页账号和偏好设置。入口、测试证据及待验范围见 [1.0.0-rc.2 记录](Windows-Preview-1.0.0-rc.2.md)。本轮未改生产服务，仍须按实际服务能力区分本机保存和双向同步。
+**1.0.0-rc.3 已完成本地候选构建，尚未上线。** 程序提交 `ad7bfc5`。已用隔离 MySQL、HTTPS 后端、WebView2 和本地 Qwen 验证注册、重置密码、资料、夜间模式、模型配置、伴写、多轮对话与选区改写。现网仍返回旧版同步能力。详见 [对照表与验收记录](Windows-Preview-1.0.0-rc.3.md)。
 
 共 26 项任务。P0 覆盖同步和日常编辑，P1 补齐首页、设置、AI 和插件，P2 完善逻辑图与引导。R01–R03 是正式发布前的检查项。
 
 | 项目 | 约定 |
 | --- | --- |
-| 开发基线 | Windows x64 候选版 1.0.0-rc.2，分支 `feature/windows-client`，程序提交 `7ab84ed`，本机库 v5 |
+| 开发基线 | Windows x64 候选版 1.0.0-rc.3，分支 `feature/windows-client`，程序提交 `ad7bfc5`，本机库 v5 |
 | 交付目标 | 日常写作、整理、恢复和常用在线功能可在客户端内完成。断网时已下载的笔记仍可读写、检索、导出 |
 | 服务现状 | 上次联调地址为 `https://47.121.202.205`。当时仅支持旧接口。下次开发先核实能力，不能根据版本号推断服务已经升级 |
 | 版本安排 | 下文版本号和顺序为建议。任务框表示后续工作或补验，已有功能沿用现有代码 |
@@ -14,11 +14,11 @@
 
 ## 1. 下次开发直接使用
 
-> 请按 `docs/Windows-Client-Roadmap.md` 继续开发小窝 Windows 客户端。先看当前分支、未提交改动、内测记录和任务勾选状态，保护已有改动。先复跑 1.0.0-rc.2 的合成样例和隔离窗口，再按第 5 节的待办补验。使用合成笔记，正式 HTTPS 联调使用已授权的独立测试账号。服务仍为旧版时保留兼容模式，用固定样例验证新版协议，继续做不依赖生产升级的功能。不要操作私人笔记、调用付费模型、执行外部插件、迁移生产数据库或发布。每完成一项，记录修改、验收证据和未通过项。完成一个可试用版本后，更新版本号、生成 x64 免安装版和安装包，核对摘要并报告路径。正式迁移和发布前另行确认。
+> 请按 `docs/Windows-Client-Roadmap.md` 继续开发小窝 Windows 客户端。先看当前分支、未提交改动、内测记录和任务勾选状态，保护已有改动。先复跑 1.0.0-rc.3 的合成样例和隔离窗口，再按第 5 节的待办补验。使用合成笔记，正式 HTTPS 联调使用已授权的独立测试账号。服务仍为旧版时保留兼容模式，用固定样例验证新版协议，继续做不依赖生产升级的功能。不要操作私人笔记、调用付费模型、执行外部插件、迁移生产数据库或发布。每完成一项，记录修改、验收证据和未通过项。完成一个可试用版本后，更新版本号、生成 x64 免安装版和安装包，核对摘要并报告路径。正式迁移和发布前另行确认。
 
 **接手时按顺序阅读**
 
-1. 先看 [1.0.0-rc.2 记录](Windows-Preview-1.0.0-rc.2.md)、[1.0.0-rc.1 记录](Windows-Preview-1.0.0-rc.1.md) 和 [0.3.0 内测记录](Windows-Preview-0.3.0.md)。[0.2.0 内测指南与实测记录](Windows-Preview.md) 说明现有能力。原生 14 项、合并 11 项、Maven 55 项、隔离 MySQL 3 项、正式 HTTPS 2 项是历史结果，需记录新一轮实际结果。
+1. 先看 [1.0.0-rc.3 记录](Windows-Preview-1.0.0-rc.3.md)、[1.0.0-rc.2 记录](Windows-Preview-1.0.0-rc.2.md)、[1.0.0-rc.1 记录](Windows-Preview-1.0.0-rc.1.md) 和 [0.3.0 内测记录](Windows-Preview-0.3.0.md)。[0.2.0 内测指南与实测记录](Windows-Preview.md) 说明现有能力。原生 14 项、合并 11 项、Maven 55 项、隔离 MySQL 3 项、正式 HTTPS 2 项是历史结果，需记录新一轮实际结果。
 2. [Windows 技术方案](Windows-Client-Architecture.md) 第 3 至 7 节定义存储、同步、合并、成长和附件规则，第 9 节的 W01–W13 用于回归。原 M0–M5 与下文新版任务并行对照，保留尚未通过的验收项。
 3. 涉及 AI 或插件时再读 [AI 伴写方案](AI-Writing-Companion.md) 和 [插件优化清单](Plugin-Optimization-TODO.md)。若其他工作副本缺少本地设计稿，按本文验收项和现有实现核对，补齐文档后再决定有争议的行为。
 
@@ -160,8 +160,10 @@ python MyNote/tools/test_windows_sync.py
 | 同上 | U01–U03 | 三档 Chrome 窗口，各 32 项 | 离线图库、引导回看、明暗切换、搜索与关闭快捷键通过 | 跨端图库及新账号引导续接 |
 | 同上 | R01–R03 部分 | Windows 11 x64，万篇库，临时 WebView2 目录 | 建索引 2.51 秒，创建窗口到可编辑 1.08 秒，数据库重开 3.22 毫秒。实际关窗重开验证保存，磁盘满及升级失败可恢复 | 干净系统、升级卸载、单实例、强杀、签名与发布确认 |
 | 2026-12-28 · 7ab84ed | E01、H01–H04、A01–A02、P01、R01 | 三组 Chrome 窗口与缩放、WebView2 万篇库、x64 产物 | 每组 43 项通过，覆盖主导航、账号表单提交、资料冲突、外观、侧栏并排编辑、改写与取消。实窗验证图标、编辑保存和关窗。两包核验通过 | 真实账号与模型联调、正式服务和干净系统安装仍待验收 |
+| 2026-12-28 · ad7bfc5 | H03–H04、A01–A02 | 临时 MySQL 5.7、HTTPS、WebView2、Qwen 4B | 注册、重置正反例、简介、夜间模式、模型检查正反例、按功能选择、灰字放弃与接受、两轮对话、选区润色取消通过。核对同一会话记录和采纳后正文 | 邮箱归属验证、图片上传、生产服务适配 |
+| 同上 | S06、U03、R01–R03 部分 | 三档 Chrome、真实窗口、x64 两包 | 各 43 项，万篇库从创建窗口到可编辑 1.32 秒，10 项 MySQL 集成测试、两包哈希与内嵌资源通过 | 正式服务仍返回旧协议。待签名、干净系统验收与两端迁移演练 |
 
-最新复测步骤见 [1.0.0-rc.2 说明](Windows-Preview-1.0.0-rc.2.md)。上轮汇总和复测方法见 [0.3.0 内测说明](Windows-Preview-0.3.0.md)。Rust 用例位于 [protocol_tests.rs](../Mynote_UI/src-tauri/src/protocol_tests.rs)，桌面逻辑见 [workspace.test.mjs](../Mynote_UI/desktop/workspace.test.mjs)，窗口样例见 [smoke.mjs](../Mynote_UI/desktop/smoke.mjs)，服务端用例见 [SyncIntegrationTest.java](../MyNote/src/test/java/org/example/mynote/service/SyncIntegrationTest.java)。请依次执行桌面构建和原生编译，避免清理 dist 时原生编译正在嵌入资源。
+最新复测步骤见 [1.0.0-rc.3 说明](Windows-Preview-1.0.0-rc.3.md)。上轮汇总和复测方法见 [0.3.0 内测说明](Windows-Preview-0.3.0.md)。Rust 用例位于 [protocol_tests.rs](../Mynote_UI/src-tauri/src/protocol_tests.rs)，桌面逻辑见 [workspace.test.mjs](../Mynote_UI/desktop/workspace.test.mjs)，窗口样例见 [smoke.mjs](../Mynote_UI/desktop/smoke.mjs)，服务端用例见 [SyncIntegrationTest.java](../MyNote/src/test/java/org/example/mynote/service/SyncIntegrationTest.java)。请依次执行桌面构建和原生编译，避免清理 dist 时原生编译正在嵌入资源。
 
 ## 6. 生产迁移、发布与回退
 
