@@ -1,12 +1,12 @@
 # 小窝笔记 Windows 客户端优化与功能完善方案
 
-**0.3.0 内测版已生成，尚未正式上线。** [试用与验收记录](Windows-Preview-0.3.0.md) 包含安装、备份与回退说明。S01–S05 已完成首轮本地开发和样例验证，E01–E04、H01–H02 已有桌面入口。未勾选项仍有待验条件。下一轮先补第 5 节列出的同步和真实窗口验证，再继续 H03、H04。正式服务仍为兼容模式。
+**1.0.0-rc.1 已完成本地候选构建，尚未正式上线。** 代码提交 `378e162`。[试用与验收记录](Windows-Preview-1.0.0-rc.1.md) 包含逐阶段操作、验证、备份和回退说明。0.4–0.8 的能力已整合到同一内测版。线上仍是兼容模式。正式联调、干净系统安装和完整发布验收尚未通过，依赖这些条件的任务保留未勾选。
 
 共 26 项任务。P0 覆盖同步和日常编辑，P1 补齐首页、设置、AI 和插件，P2 完善逻辑图与引导。R01–R03 是正式发布前的检查项。
 
 | 项目 | 约定 |
 | --- | --- |
-| 开发基线 | Windows x64 内测版 0.3.0，分支 `feature/windows-client`，程序提交 `0058f10`，本机库 v4 |
+| 开发基线 | Windows x64 候选版 1.0.0-rc.1，分支 `feature/windows-client`，程序提交 `378e162`，本机库 v5 |
 | 交付目标 | 日常写作、整理、恢复和常用在线功能可在客户端内完成。断网时已下载的笔记仍可读写、检索、导出 |
 | 服务现状 | 上次联调地址为 `https://47.121.202.205`。当时仅支持旧接口。下次开发先核实能力，不能根据版本号推断服务已经升级 |
 | 版本安排 | 下文版本号和顺序为建议。任务框表示后续工作或补验，已有功能沿用现有代码 |
@@ -14,11 +14,11 @@
 
 ## 1. 下次开发直接使用
 
-> 请按 `docs/Windows-Client-Roadmap.md` 继续开发小窝 Windows 客户端。先看当前分支、未提交改动、内测记录和任务勾选状态，保护已有改动。先复跑 0.3.0 的合成样例，再按第 5 节的待办补验。使用合成笔记，正式 HTTPS 联调使用已授权的独立测试账号。服务仍为旧版时保留兼容模式，用固定样例验证新版协议，继续做不依赖生产升级的功能。不要操作私人笔记、调用付费模型、执行外部插件、迁移生产数据库或发布。每完成一项，记录修改、验收证据和未通过项。完成一个可试用版本后，更新版本号、生成 x64 免安装版和安装包，核对摘要并报告路径。正式迁移和发布前另行确认。
+> 请按 `docs/Windows-Client-Roadmap.md` 继续开发小窝 Windows 客户端。先看当前分支、未提交改动、内测记录和任务勾选状态，保护已有改动。先复跑 1.0.0-rc.1 的合成样例和隔离窗口，再按第 5 节的待办补验。使用合成笔记，正式 HTTPS 联调使用已授权的独立测试账号。服务仍为旧版时保留兼容模式，用固定样例验证新版协议，继续做不依赖生产升级的功能。不要操作私人笔记、调用付费模型、执行外部插件、迁移生产数据库或发布。每完成一项，记录修改、验收证据和未通过项。完成一个可试用版本后，更新版本号、生成 x64 免安装版和安装包，核对摘要并报告路径。正式迁移和发布前另行确认。
 
 **接手时按顺序阅读**
 
-1. 先看 [0.3.0 内测记录](Windows-Preview-0.3.0.md)。[0.2.0 内测指南与实测记录](Windows-Preview.md) 说明现有能力。原生 14 项、合并 11 项、Maven 55 项、隔离 MySQL 3 项、正式 HTTPS 2 项是历史结果，需记录新一轮实际结果。
+1. 先看 [1.0.0-rc.1 记录](Windows-Preview-1.0.0-rc.1.md) 和 [0.3.0 内测记录](Windows-Preview-0.3.0.md)。[0.2.0 内测指南与实测记录](Windows-Preview.md) 说明现有能力。原生 14 项、合并 11 项、Maven 55 项、隔离 MySQL 3 项、正式 HTTPS 2 项是历史结果，需记录新一轮实际结果。
 2. [Windows 技术方案](Windows-Client-Architecture.md) 第 3 至 7 节定义存储、同步、合并、成长和附件规则，第 9 节的 W01–W13 用于回归。原 M0–M5 与下文新版任务并行对照，保留尚未通过的验收项。
 3. 涉及 AI 或插件时再读 [AI 伴写方案](AI-Writing-Companion.md) 和 [插件优化清单](Plugin-Optimization-TODO.md)。若其他工作副本缺少本地设计稿，按本文验收项和现有实现核对，补齐文档后再决定有争议的行为。
 
@@ -129,6 +129,7 @@ npm.cmd --prefix Mynote_UI run build
 # Windows 原生测试和万篇库基准
 cargo test --manifest-path Mynote_UI/src-tauri/Cargo.toml --release --locked
 cargo test --manifest-path Mynote_UI/src-tauri/Cargo.toml --release --locked benchmark -- --ignored --nocapture
+cargo test --manifest-path Mynote_UI/src-tauri/Cargo.toml --release --locked offline_window -- --ignored --nocapture --test-threads=1
 
 # 服务端与隔离的临时 MySQL 测试
 mvn.cmd -f MyNote/pom.xml test
@@ -153,8 +154,13 @@ python MyNote/tools/test_windows_sync.py
 | 同上 | E03–E04 | 临时 MySQL 8 项集成测试 | 目录环拒绝、删除移入未分类、历史跨账号拒绝、过期恢复及永久删除拒绝。入口在分类管理和云端历史 | 真机目录、标签、类型绑定、历史和回收流程。旧服务只能看历史清单 |
 | 同上 | H01–H02 | 离线首页、两库隔离、合成桥接 | 最近与置顶来自本机，缓存不跨账号。首页可打开本机笔记，区分本机估算和云端结果 | 天气、头衔、连续签到和真实统计刷新 |
 | 同上 | R01–R03 部分 | 0.3.0 两个 x64 交付文件 | SHA-256、版本、NSIS CRC、解包内容及 WebView2 微软签名通过。万篇建索引 3.11 秒，重开读一篇 4.36 毫秒，长短词搜索 P95 分别为 7.39、52.95 毫秒，提交 P95 4.56 毫秒 | 主程序与安装包未签名。补完整冷启动、干净安装及发布确认 |
+| 2026-12-28 · 378e162 | S02、S05、E01–E04 | 10 项隔离 MySQL 集成测试及桌面回归 | 可选回收站清单、旧版兼容、双设备同日限额、重复签到、选词和 51 篇测试通过 | 实际中文输入法、兼容库真机升级、双端恢复和旧图片迁移 |
+| 同上 | H01–H04 | 模拟账号、加密库、并发更新 | 本机偏好重启、切号隔离、过期偏好和过期资料提交拒绝通过。旧服务缺少原子校验 | 真实账号、头像与成长统计联调 |
+| 同上 | A01–A03、P01–P03 | 固定响应及原生流测试 | 选区范围、会话延续、停止、结果比对、确认插入、市场入口和账号退出通过 | 真实模型、文献、委托、插件授权和外部执行需单独安排 |
+| 同上 | U01–U03 | 三档 Chrome 窗口，各 32 项 | 离线图库、引导回看、明暗切换、搜索与关闭快捷键通过 | 跨端图库及新账号引导续接 |
+| 同上 | R01–R03 部分 | Windows 11 x64，万篇库，临时 WebView2 目录 | 建索引 2.51 秒，创建窗口到可编辑 1.08 秒，数据库重开 3.22 毫秒。实际关窗重开验证保存，磁盘满及升级失败可恢复 | 干净系统、升级卸载、单实例、强杀、签名与发布确认 |
 
-本轮汇总和复测方法见 [0.3.0 内测说明](Windows-Preview-0.3.0.md)。Rust 用例位于 [protocol_tests.rs](../Mynote_UI/src-tauri/src/protocol_tests.rs)，桌面逻辑见 [workspace.test.mjs](../Mynote_UI/desktop/workspace.test.mjs)，窗口样例见 [smoke.mjs](../Mynote_UI/desktop/smoke.mjs)，服务端用例见 [SyncIntegrationTest.java](../MyNote/src/test/java/org/example/mynote/service/SyncIntegrationTest.java)。请依次执行桌面构建和原生编译，避免清理 dist 时原生编译正在嵌入资源。
+最新复测步骤见 [1.0.0-rc.1 说明](Windows-Preview-1.0.0-rc.1.md)。上轮汇总和复测方法见 [0.3.0 内测说明](Windows-Preview-0.3.0.md)。Rust 用例位于 [protocol_tests.rs](../Mynote_UI/src-tauri/src/protocol_tests.rs)，桌面逻辑见 [workspace.test.mjs](../Mynote_UI/desktop/workspace.test.mjs)，窗口样例见 [smoke.mjs](../Mynote_UI/desktop/smoke.mjs)，服务端用例见 [SyncIntegrationTest.java](../MyNote/src/test/java/org/example/mynote/service/SyncIntegrationTest.java)。请依次执行桌面构建和原生编译，避免清理 dist 时原生编译正在嵌入资源。
 
 ## 6. 生产迁移、发布与回退
 
