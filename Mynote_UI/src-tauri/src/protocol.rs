@@ -235,7 +235,7 @@ fn scan(c: &mut Connection, api: &Cloud) -> Result<()> {
             })?;
         let Some(max) = max else { return Ok(()) };
         let page = api.get(&format!(
-            "/sync/v1/notes?afterId={after}&maxId={max}&limit=40"
+            "/sync/v1/notes?afterId={after}&maxId={max}&limit=40&includeTrash=true"
         ))?;
         let more = accept_page(c, &page, after, max)?;
         while simulation::consume(c)? {}

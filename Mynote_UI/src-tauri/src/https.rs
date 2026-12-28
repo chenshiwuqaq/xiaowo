@@ -75,10 +75,21 @@ fn decode(req: RequestBuilder, probe: bool) -> Result<Value> {
         Some(403) => Err("当前账号没有操作权限".into()),
         Some(404) if probe => Ok(Value::Null),
         Some(1001) => Err("账号或密码不正确".into()),
+        Some(4092) => Err("账号设置已变化，请重新加载后核对".into()),
         Some(4091) => Err("网页端已更新，请先同步并比较版本".into()),
         Some(n) => Err(format!("云端未接受请求（{n}）").into()),
         _ => Err("无法识别服务响应".into()),
     }
+}
+pub fn account_action(op: &str, q: &Value) -> Result<Value> {
+    let path = match op {
+        "register" => "/auth/register",
+        "reset-password" => "/auth/reset-password",
+        _ => return Err("不支持的账号操作".into()),
+    };
+    // Registration may return credentials. Never forward them to the renderer.
+    decode(client()?.post(format!("{ORIGIN}{path}")).json(q), false)?;
+    Ok(Value::Null)
 }
 impl Cloud {
     pub fn restore(auth: Credentials) -> Result<Self> {
@@ -140,9 +151,12 @@ impl Cloud {
     pub fn probe(&self) -> Result<Value> {
         #[cfg(test)]
         if self.fixture.is_some() {
-            return self.get("/sync/v1/bootstrap");
+            return self.get("/sync/v1/bootstrap?includeTrash=true");
         }
-        decode(self.request("GET", "/sync/v1/bootstrap")?, true)
+        decode(
+            self.request("GET", "/sync/v1/bootstrap?includeTrash=true")?,
+            true,
+        )
     }
 }
 

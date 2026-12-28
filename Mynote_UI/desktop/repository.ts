@@ -26,6 +26,8 @@ export type Brief = Pick<Note, 'id' | 'rev' | 'uid' | 'sync'> & {
   conflict: boolean
 }
 export type Preferences = {
+  brand?: string
+  background?: string
   dark?: boolean
   size?: number
   font?: string
@@ -107,12 +109,12 @@ export class DesktopRepository {
   create(fields: Fields, imported = false) {
     return this.call<Note>('save', { fields, import: imported })
   }
-  async save({ id, uid, rev, fields, base, cloud, remote }: Note) {
+  async save({ id, uid, rev, fields, base, cloud, remote }: Note, source?: 'ai') {
     try {
-      return await this.call<Note>('save', { id, uid, rev, fields })
+      return await this.call<Note>('save', { id, uid, rev, fields, source })
     } catch (e) {
       if (remote || !['版本已更新，请先另存当前稿', '请先处理冲突'].includes(String(e))) throw e
-      return this.call<Note>('save', { id, uid, rev, fields, base, cloud, race: true })
+      return this.call<Note>('save', { id, uid, rev, fields, source, base, cloud, race: true })
     }
   }
   resolve(n: Note, fields: Fields) {

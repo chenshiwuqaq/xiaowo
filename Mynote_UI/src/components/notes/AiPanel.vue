@@ -63,6 +63,14 @@ const messages = ref<ChatMsg[]>([])
 const input = ref('')
 const inputRef = ref<HTMLTextAreaElement | null>(null)
 const streaming = ref(false)
+let controller: AbortController | undefined
+const retryQuestion = ref('')
+function stopChat(){
+  controller?.abort()
+  controller=undefined
+  streaming.value=false
+}
+onBeforeUnmount(stopChat)
 const sessionId = ref<number | null>(null)
 const sessions = ref<AiSession[]>([])
 
@@ -139,9 +147,13 @@ async function pickSession(value: string) {
   }
   const sid = Number(value)
   if (!Number.isFinite(sid)) return
+  stopChat()
+  retryQuestion.value=''
+  messages.value=[]
   sessionId.value = sid
   try {
     const list = await aiApi.messages(sid)
+    if(sessionId.value!==sid||messages.value.length)return
     messages.value = list
       .filter((m: AiMessage) => m.role === 'user' || m.role === 'assistant')
       .map((m: AiMessage) => ({ role: m.role as 'user' | 'assistant', content: m.content }))
@@ -151,6 +163,8 @@ async function pickSession(value: string) {
 }
 
 function newChat() {
+  stopChat()
+  retryQuestion.value=''
   sessionId.value = null
   messages.value = []
 }
@@ -165,22 +179,26 @@ async function send() {
   }
   input.value = ''
   messages.value.push({ role: 'user', content: question })
-  const assistant: ChatMsg = { role: 'assistant', content: '' }
-  messages.value.push(assistant)
+  messages.value.push({ role:'assistant',content:'' })
+  const assistant=messages.value[messages.value.length-1]!
+  const task=controller=new AbortController()
+  retryQuestion.value=question
   streaming.value = true
   try {
     const result = await streamChat(
       { noteId: props.noteId, sessionId: sessionId.value, question },
       (delta: string) => {
-        assistant.content += delta
-      },
+        if(!task.signal.aborted) assistant.content += delta
+      },task.signal,
     )
+    if(task.signal.aborted)return
+    retryQuestion.value=''
     if (result.sessionId) sessionId.value = result.sessionId
     await loadSessions()
   } catch (error) {
-    assistant.content = assistant.content || explain(error)
+    if(!task.signal.aborted)assistant.content = assistant.content || explain(error)
   } finally {
-    streaming.value = false
+    if(controller===task)stopChat()
   }
 }
 
@@ -802,6 +820,7 @@ defineExpose({ setQuestion, quickAction })
             </div>
             <div v-for="(m, i) in messages" :key="i" class="msg" :class="`msg--${m.role}`">
               <div class="msg__text" v-html="m.content ? renderMarkdown(m.content) : (streaming && i === messages.length - 1 ? '正在想…' : '')"></div>
+              <button v-if="m.role==='assistant' && m.content && !streaming" class="mini" type="button" @click="emit('insert',m.content)">插入正文</button>
             </div>
           </div>
 
@@ -814,6 +833,8 @@ defineExpose({ setQuestion, quickAction })
               placeholder="问点什么，或让助手起个头"
               @keydown.enter.exact.prevent="send"
             ></textarea>
+            <button v-if="streaming" type="button" class="btn btn--sm" @click="stopChat">停止</button>
+            <button v-else-if="retryQuestion" type="button" class="btn btn--sm" @click="input=retryQuestion">重新提问</button>
             <button type="button" class="btn btn--primary btn--sm" :disabled="streaming || !input.trim()" @click="send">
               {{ streaming ? '…' : '发送' }}
             </button>

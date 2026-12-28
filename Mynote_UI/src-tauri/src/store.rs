@@ -181,6 +181,8 @@ pub fn save(c: &mut Connection, q: &Value) -> Result<Value> {
     if prior != f.content {
         let source = if rev == 1 && q["import"] == true {
             "import"
+        } else if q["source"] == "ai" {
+            "ai"
         } else {
             "edit"
         };

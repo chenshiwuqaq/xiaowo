@@ -88,11 +88,11 @@ public class SyncController {
 
     @GetMapping("/bootstrap")
     @Transactional
-    public Result<?> bootstrap() {
+    public Result<?> bootstrap(@RequestParam(value="includeTrash",defaultValue="false") boolean includeTrash) {
         long user = UserContext.require();
         State s = journal.lock(user);
         if (s.authorized == null) s.authorized = GrowthService.today();
-        var stats = em.createQuery("select coalesce(max(n.id),0),count(n) from NoteDO n where n.userId=:u and n.deleted=false",
+        var stats = em.createQuery("select coalesce(max(n.id),0),count(n) from NoteDO n where n.userId=:u"+(includeTrash ? "" : " and n.deleted=false"),
                 Object[].class).setParameter("u",user).getSingleResult();
         return Result.ok(Map.of("protocol",1,"userId",""+user,"cursor",""+s.seq,"maxId",""+stats[0],
                 "total",stats[1],"folders",folders.tree(),"types",types.forUser(user),"tags",tags.list(),
@@ -102,9 +102,10 @@ public class SyncController {
     @GetMapping("/notes")
     @Transactional(readOnly=true)
     public Result<?> page(@RequestParam("afterId") long after, @RequestParam("maxId") long max,
-                          @RequestParam(value="limit",defaultValue="50") int limit) {
+                          @RequestParam(value="limit",defaultValue="50") int limit,
+                          @RequestParam(value="includeTrash",defaultValue="false") boolean includeTrash) {
         int size = Math.min(100,Math.max(1,limit));
-        var result = em.createQuery("select n.id from NoteDO n where n.userId=:u and n.id>:a and n.id<=:b and n.deleted=false order by n.id",Long.class)
+        var result = em.createQuery("select n.id from NoteDO n where n.userId=:u and n.id>:a and n.id<=:b"+(includeTrash ? "" : " and n.deleted=false")+" order by n.id",Long.class)
                 .setParameter("u",UserContext.require()).setParameter("a",after).setParameter("b",max)
                 .setMaxResults(size+1).getResultList();
         List<Snapshot> data = new ArrayList<>();

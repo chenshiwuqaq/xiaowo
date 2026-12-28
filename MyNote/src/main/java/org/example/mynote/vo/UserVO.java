@@ -18,6 +18,8 @@ import java.time.LocalDateTime;
  */
 @Data
 public class UserVO {
+    private String profileVersion;
+
 
     /**
      * 用户 id

@@ -90,6 +90,7 @@ public class UserServiceImpl implements UserService {
     @Transactional
     public UserVO updateProfile(ProfileUpdateDTO dto) {
         UserDO user = lockCurrentUser();
+        checkVersion(user, dto.getExpectedVersion());
         user.setUsername(dto.getUsername());
         user.setEmail(dto.getEmail());
         user.setIntro(dto.getIntro());
@@ -124,6 +125,7 @@ public class UserServiceImpl implements UserService {
             throw new BizException("不支持的编辑区字体");
         }
         UserDO user = lockCurrentUser();
+        checkVersion(user, dto.getExpectedVersion());
         user.setThemeColor(dto.getThemeColor());
         user.setThemeMode(dto.getThemeMode());
         user.setNoteBg(dto.getNoteBg());
@@ -180,6 +182,25 @@ public class UserServiceImpl implements UserService {
         return account.moveGuide(lockCurrentUser(), step);
     }
 
+    // Only the fields edited in these two forms participate. Check under the same
+    // row lock as the update, even when two writes share a timestamp.
+    private static final com.fasterxml.jackson.databind.ObjectMapper JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper();
+
+    private String profileVersion(UserDO u) {
+        var values = java.util.Arrays.asList(u.getId(), u.getUsername(), u.getEmail(), u.getAvatar(), u.getIntro(),
+                u.getThemeColor(), u.getThemeMode(), u.getNoteBg(), u.getWeatherCity(), u.getDailyGoal(),
+                u.getFontSize(), account.editorFont(u.getAiFeatureMap()), account.clientFlags(u.getAiFeatureMap()));
+        var bytes = JSON.valueToTree(values).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        return java.util.UUID.nameUUIDFromBytes(bytes).toString();
+    }
+
+    private void checkVersion(UserDO user, String expected) {
+        if (expected != null && !expected.equals(profileVersion(user))) {
+            throw new BizException(ResultCode.PROFILE_CONFLICT);
+        }
+    }
+
     private UserDO lockCurrentUser() {
         return userDAO.findLockedById(UserContext.require())
                 .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND));
@@ -195,6 +216,7 @@ public class UserServiceImpl implements UserService {
      */
     private UserVO toVO(UserDO user) {
         UserVO vo = new UserVO();
+        vo.setProfileVersion(profileVersion(user));
         vo.setId(user.getId());
         vo.setAccount(user.getAccount());
         vo.setUsername(user.getUsername());

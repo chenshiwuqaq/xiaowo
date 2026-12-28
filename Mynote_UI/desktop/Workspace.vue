@@ -16,19 +16,27 @@ import {
   Warning,
 } from '@element-plus/icons-vue'
 import { EDITOR_FONTS, editorFont } from '../src/utils/editorFonts'
-import {computed} from 'vue'
+import {computed,watch,defineAsyncComponent,onMounted,onUnmounted,ref} from 'vue'
+import {bindAccount,account} from './bridge'
+import Guide from './Guide.vue'
+const Diagrams=defineAsyncComponent(()=>import('./Diagrams.vue'))
+import Account from './Account.vue'
+const Models=defineAsyncComponent(()=>import('../src/components/settings/AiModelSection.vue'))
+const Market=defineAsyncComponent(()=>import('../src/views/MarketView.vue'))
 import { kinds, noteLabel, serviceLabel } from './syncState'
 import Home from './Home.vue'
 import Catalog from './Catalog.vue'
 import { diffLines } from 'diff'
-import Online from './Online.vue'
+import { aiApi } from '../src/api'
+import type { Anchor } from './review'
+const Online=defineAsyncComponent(()=>import('./Online.vue'))
 import {openRegistration} from './repository'
 import SignIn from './SignIn.vue'
 import type {Folder} from './repository'
 import Editor from './Editor.vue'
 import { useWorkspace } from './useWorkspace'
 const {
-  homeNote, equip, catalogEdit, historyAction, historyPreview,
+  accepted, applyResult, dirty, homeNote, equip, catalogEdit, historyAction, historyPreview,
   multi, selected, results, action, batchFolder, selectRow, selectPage, clearSelection, prepareBatch, runBatch,
   composingMeta, kind, inventory, requestUpload, confirmUpload, missingImages, loadImages, settle,
   closePanel,
@@ -87,6 +95,80 @@ const {
   restoreCopy,
   page,
 } = useWorkspace()
+watch(repo,(r)=>{bindAccount(r);if(!r)document.documentElement.style.removeProperty('--brand-base')},{flush:'sync'})
+watch(()=>status.value?.prefs.brand,(v)=>{
+  if(v && /^#[0-9a-f]{6}$/i.test(v)) document.documentElement.style.setProperty('--brand-base',v)
+  else document.documentElement.style.removeProperty('--brand-base')
+})
+const activeCloud=computed(()=>cloud.value && !!status.value?.online && !status.value.expired)
+const extension=ref<number>()
+function workspaceLink(event:Event){
+ const url=new URL((event as CustomEvent<string>).detail)
+ if(panel.value==='tools'&&url.pathname==='/settings')panel.value='typePlugins'
+ else if(panel.value==='tools'&&url.pathname==='/market')panel.value='plugins'
+ else if(panel.value==='plugins'&&url.pathname==='/notes'){
+   if(!note.value?.serverId || !clean.value){ report('请先选择一篇已同步的笔记');return }
+   panel.value=''
+   void tools('plugins','',Number(url.searchParams.get('extension'))||undefined)
+ }
+}
+onMounted(()=>window.addEventListener('workspace-link',workspaceLink))
+onUnmounted(()=>window.removeEventListener('workspace-link',workspaceLink))
+const replay=ref(false)
+const configured=ref(false),anchor=ref<Anchor>(),quick=ref(''),instruction=ref('')
+watch([repo,activeCloud],async ([r,online])=>{
+ configured.value=false
+ anchor.value=undefined
+ quick.value=instruction.value=''
+ if(r && r.account!==3){
+   try{
+    const step=await r.call<number>('deskCache',{name:'guide'})
+    if(step>0 && r===repo.value && !panel.value){ replay.value=false;panel.value='guide' }
+   }catch(e){if(r===repo.value)report(e)}
+   return
+ }
+ if(!r||!online)return
+ try{
+   const p=await account.fetchProfile()
+   if(r!==repo.value||!activeCloud.value)return
+   if(p.guideStep>0 && !panel.value){replay.value=false;panel.value='guide'}
+   const ai=await aiApi.status()
+   if(r===repo.value)configured.value=ai.configured
+ }catch{ /* Local editing does not depend on profile or model availability. */ }
+})
+async function tools(action='',prompt='',testId?:number){
+ extension.value=testId
+ try{
+  const selected=editor.value?.capture()||{selection:''}
+  const n=note.value
+  await flush()
+  if(n!==note.value||dirty.value||panel.value||!activeCloud.value)return
+  quick.value=action;instruction.value=prompt
+  anchor.value=n&&n.serverId&&!locked.value?{uid:n.uid,rev:n.rev,content:n.fields.content,...selected}:undefined
+  panel.value='tools'
+ }catch(e){report(e)}
+}
+const searchBox=ref<HTMLInputElement>()
+function keys(event:KeyboardEvent){
+ if(event.isComposing||!repo.value||busy.value||document.querySelector('.el-overlay,dialog[open]'))return
+ if(panel.value){
+  if(event.key==='Escape')void closePanel()
+  return
+ }
+ if(!event.ctrlKey||event.altKey||event.shiftKey)return
+ const key=event.key.toLowerCase()
+ if(!['f','n','arrowdown','arrowup'].includes(key))return
+ event.preventDefault()
+ if(key==='f'){searchBox.value?.focus();searchBox.value?.select()}
+ else if(key==='n')void create()
+ else {
+  const i=list.value.findIndex(n=>n.id===note.value?.id)
+  const row=list.value[i+(key==='arrowdown'?1:-1)]
+  if(row)void open(row.id)
+ }
+}
+onMounted(()=>window.addEventListener('keydown',keys,true))
+onUnmounted(()=>window.removeEventListener('keydown',keys,true))
 function flatten(nodes: Folder[], prefix=''): {id:string;name:string}[] {
  return nodes.flatMap(f=>[{id:String(f.id),name:prefix+f.name},...flatten(f.children??[],prefix+f.name+' / ')])
 }
@@ -149,7 +231,7 @@ const date = (v: number) =>
       </nav>
       <button class="primary wide" @click="create"><Plus />新建笔记</button>
       <label class="search"
-        ><Search /><input v-model="term" placeholder="搜索本机笔记" type="search"
+        ><Search /><input ref="searchBox" v-model="term" placeholder="搜索本机笔记" type="search"
       /></label>
       <nav>
         <button :class="{ active: scope === 'all' }" @click="scope = 'all'"><Collection />全部</button>
@@ -188,6 +270,7 @@ const date = (v: number) =>
         <template v-if="multi">
           <button @click="selectPage">全选本页</button>
           <button @click="clearSelection">清空</button>
+          <button v-if="cloud" :disabled="busy" @click="flush().then(()=>panel='diagrams').catch(report)">逻辑图</button>
           <small>已选 {{selected.length}} 篇 · 翻页或筛选即清空</small>
           <button v-if="scope!=='trash'" :disabled="!selected.length||busy" @click="prepareBatch('move')">移动</button>
           <button v-if="scope!=='trash'" :disabled="!selected.length||busy" @click="prepareBatch('trash')">回收</button>
@@ -240,7 +323,7 @@ const date = (v: number) =>
         </button>
         <button @click="sync(true)" :disabled="!status.online||syncing" title="立即核对全部笔记"><Refresh />{{ state }}</button>
         <div class="spacer"></div>
-        <button v-if="cloud" :disabled="syncing||!status.online||status.expired" @click="panel='tools'">在线工具</button>
+        <button v-if="cloud" :disabled="syncing||!status.online||status.expired" @mousedown.prevent @click="tools()">在线工具</button>
         <button @click="pick"><Upload />导入</button
         ><button @click="panel = 'export'"><Download />导出</button>
       </header>
@@ -311,7 +394,10 @@ const date = (v: number) =>
           :locked="locked"
           :repo="repo"
           :content="note.fields.content"
+          :class="'pattern-'+(['dot','grid','star','cloud','ruled'].includes(status.prefs.background||'')?status.prefs.background:'none')"
           :dark="!!status.prefs.dark"
+          :cloud-id="activeCloud&&note.serverId?note.serverId:undefined" :title="note.fields.title" :note-type="note.fields.noteType"
+          :blocked="!!panel||syncing" :configured="configured" @action="tools" @accepted="accepted"
           @edited="edit"
           @error="report"
         />
@@ -330,8 +416,8 @@ const date = (v: number) =>
         <button class="primary" @click="create">新建笔记</button>
       </div>
     </article>
-    <div v-if="panel" class="overlay" @click.self="closePanel">
-      <section class="modal" role="dialog">
+    <div v-if="panel" class="overlay" :class="{drawer:panel==='tools'}" @click.self="closePanel">
+      <section class="modal" :class="{widepanel:['models','plugins','tools','diagrams'].includes(panel)}" role="dialog">
         <button class="close" @click="closePanel">关闭</button>
         <template v-if="panel==='batch'">
           <h2>{{ action==='move'?'移动':'回收' }}本页选中的 {{ selected.length }} 篇笔记</h2>
@@ -350,10 +436,25 @@ const date = (v: number) =>
             <button v-if="r.error" :disabled="busy" @click="runBatch(r)">单篇重试</button>
           </p>
         </template>
-        <Catalog v-if="panel==='catalog'" :repo="repo" :status="status" :busy="busy" @error="report" @apply="catalogEdit" @filter="scope='all'; folder=term=panel=''; tag=$event" />
+        <Catalog v-if="panel==='catalog'||panel==='typePlugins'" :initial-type="panel==='typePlugins'?note?.fields.noteType:undefined" :repo="repo" :status="status" :busy="busy" @error="report" @apply="catalogEdit" @filter="scope='all'; folder=term=panel=''; tag=$event" />
         <Home v-if="panel==='home'" :repo="repo" :status="status" :busy="busy||syncing" @open="homeNote" @equip="equip" @checkin="onlineAction('checkin')" />
-        <Online v-if="panel==='tools'||panel==='plugins'" :repo="repo" :plugins-first="panel==='plugins'" />
+        <Guide v-if="panel==='guide'" :repo="repo" :replay="replay" @done="closePanel"/>
+        <Diagrams v-if="panel==='diagrams'" :rows="selected" :repo="repo" :online="activeCloud" :dark="!!status.prefs.dark"/>
+        <Account v-if="panel==='account'" @apply="Object.assign(status.prefs,$event);preference()" />
+        <div v-if="panel==='models'||panel==='plugins'" class="shared">
+          <Models v-if="panel==='models'"/><Market v-else/>
+        </div>
+        <Online v-if="panel==='tools'" :anchor="anchor" :cloud-id="anchor&&note?.serverId||undefined" :action="quick" :instruction="instruction" :extension="extension"
+          :type="account.profile?.noteTypes?.items.find(t=>t.id===note?.fields.noteType)" :pending="dirty||!clean"
+          @models="panel='models'" @apply="applyResult" />
         <template v-if="panel === 'settings'">
+          <button @click="replay=true;panel='guide'">回看入门引导</button>
+          <button v-if="cloud" @click="panel='diagrams'">逻辑图库</button>
+          <div v-if="cloud">
+          <button :disabled="!activeCloud" @click="panel='account'">账号资料与同步偏好</button>
+          <button :disabled="!activeCloud" @click="panel='models'">模型与功能分配</button>
+          </div>
+          <small>Ctrl + N 新建　Ctrl + F 搜索　Ctrl + ↑ / ↓ 切篇　Ctrl + S 保存　Esc 关闭</small>
           <h2>本机与同步</h2>
           <template v-if="cloud">
             <p>{{status.name}} · HTTPS · 47.121.202.205<br />{{ serviceLabel(status) }}</p>
@@ -394,7 +495,7 @@ const date = (v: number) =>
           </select>
           <label
             >字号
-            <input type="range" min="14" max="26" v-model.number="status.prefs.size" @change="preference" />
+            <input type="range" min="12" max="26" v-model.number="status.prefs.size" @change="preference" />
             {{ status.prefs.size || 17 }}</label
           >
           <hr />

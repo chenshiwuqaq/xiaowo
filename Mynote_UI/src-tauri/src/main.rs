@@ -10,6 +10,7 @@ mod https;
 mod integration;
 mod online;
 mod protocol;
+mod services;
 mod simulation;
 mod store;
 mod vault;
@@ -66,6 +67,9 @@ impl Workspace {
         self.root.join(format!("demo-{id}"))
     }
     fn run(&mut self, op: &str, q: Value, session: &str) -> Result<Value> {
+        if self.db.is_none() && session.is_empty() && matches!(op, "register" | "reset-password") {
+            return https::account_action(op, &q);
+        }
         if op == "web" {
             return online::web(&q);
         }
@@ -175,6 +179,7 @@ impl Workspace {
                     https::string(&n["fields"]["content"])?
                 )?));
             }
+            "deskCache" => return services::cache(db, &q),
             "home" => return store::home(db),
             "list" => return store::list(db, &q),
             "get" => return store::get(db, q["id"].as_i64().ok_or("未选择笔记")?),
@@ -212,7 +217,7 @@ impl Workspace {
             "contents" => return vault::contents(&dir, q["time"].as_i64().ok_or("请选择备份")?),
             "diagnostics" => {
                 let s = store::status(db)?;
-                let report = json!({"version":env!("CARGO_PKG_VERSION"),"protocol":1,"database":4,
+                let report = json!({"version":env!("CARGO_PKG_VERSION"),"protocol":1,"database":5,
                   "transport":if self.cloud.is_some(){"https"}else{"simulation"},"online":s["online"],"outbox":s["pending"],"inbox":s["inbox"],
                   "conflicts":s["conflicts"],"events":s["events"]});
                 let Some(path) = rfd::FileDialog::new()
@@ -251,6 +256,31 @@ impl Workspace {
 
 fn dispatch(shared: &Shared, op: &str, q: Value, session: &str) -> Result<Value> {
     let mut w = shared.lock().map_err(|_| "工作区已锁定")?;
+    if op == "service" && !session.is_empty() && w.generation == session {
+        let api = w.cloud.clone().ok_or("需要登录云端账号")?;
+        let db = w.db.as_ref().ok_or("请先登录")?;
+        cloud::online(db)?;
+        services::check_ids(db, &q)?;
+        drop(w);
+        let answer = services::request(&api, &q);
+        let w = shared.lock().map_err(|_| "工作区已锁定")?;
+        if w.generation != session {
+            return Err("会话已切换".into());
+        }
+        if let Some(db) = w.db.as_ref() {
+            if answer
+                .as_ref()
+                .is_err_and(|e| e.to_string() == https::EXPIRED)
+                && w.cloud
+                    .as_ref()
+                    .is_some_and(|a| a.auth.token == api.auth.token)
+            {
+                db.execute("UPDATE cloud_state SET expired=1", [])?;
+            }
+            cloud::online(db)?;
+        }
+        return answer;
+    }
     if w.generation == session
         && w.db.is_some()
         && (matches!(
@@ -373,6 +403,11 @@ mod tests {
         n["fields"]["content"] = json!("断网重启，实验文，AI 助手 🌿 \"100%\" abc");
         w.run("online", json!({"online":false}), &token)?;
         w.run("save", n, &token)?;
+        w.run(
+            "prefs",
+            json!({"upload":true,"dark":true,"brand":"#987654","background":"grid"}),
+            &token,
+        )?;
         drop(w);
         let mut w = init();
         let s = w.run("resume", Value::Null, "")?["session"]
@@ -380,6 +415,10 @@ mod tests {
             .unwrap()
             .to_owned();
         assert!(w.run("sync", Value::Null, &s).is_err());
+        let prefs = w.run("status", Value::Null, &s)?["prefs"].clone();
+        assert_eq!(prefs["brand"], "#987654");
+        assert_eq!(prefs["background"], "grid");
+        assert_ne!(prefs["upload"], true);
         for term in ["文", "实验", "ai 助手", "🌿", "\"100%\"", "%", "ABC"] {
             assert_eq!(
                 w.run("list", json!({"term":term}), &s)?[0]["id"],
@@ -395,6 +434,7 @@ mod tests {
             .to_owned();
         assert!(w.run("status", Value::Null, &s).is_err());
         assert_eq!(w.run("status", Value::Null, &next)?["pending"], 0);
+        assert!(w.run("status", Value::Null, &next)?["prefs"]["brand"].is_null());
         Ok(())
     }
 }

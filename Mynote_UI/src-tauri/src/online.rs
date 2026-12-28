@@ -27,7 +27,7 @@ pub fn web(q: &Value) -> Result<Value> {
 fn read_stream(
     reader: impl Read,
     stop: &AtomicBool,
-    mut emit: impl FnMut(String) -> bool,
+    mut emit: impl FnMut(Value) -> bool,
 ) -> Result<()> {
     for line in BufReader::new(reader.take(8 * 1024 * 1024)).lines() {
         if stop.load(Ordering::Acquire) {
@@ -41,8 +41,8 @@ fn read_stream(
         if data["error"] == true {
             return Err("模型请求失败，请检查服务设置".into());
         }
-        if let Some(delta) = data["delta"].as_str() {
-            if !emit(delta.to_owned()) {
+        if data["delta"].is_string() || data["sessionId"].is_number() {
+            if !emit(json!({"delta":data["delta"],"sessionId":data["sessionId"]})) {
                 return Ok(());
             }
         }
@@ -57,7 +57,9 @@ pub async fn chat(
     state: tauri::State<'_, Shared>,
     session: String,
     question: String,
-    channel: Channel<String>,
+    note_id: Option<i64>,
+    session_id: Option<i64>,
+    channel: Channel<Value>,
 ) -> std::result::Result<(), String> {
     let shared = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || -> Result<()> {
@@ -70,7 +72,9 @@ pub async fn chat(
             if w.generation != session {
                 return Err("会话已切换".into());
             }
-            cloud::online(w.db.as_ref().ok_or("请先登录")?)?;
+            let db = w.db.as_ref().ok_or("请先登录")?;
+            cloud::online(db)?;
+            services::check_ids(db, &json!({"data":{"noteId":note_id}}))?;
             let api = w.cloud.clone().ok_or("请登录云端账号")?;
             if w.stream
                 .as_ref()
@@ -89,7 +93,7 @@ pub async fn chat(
                 .request("POST", "/ai/chat/stream")?
                 .header("Accept", "text/event-stream")
                 .timeout(std::time::Duration::from_secs(180))
-                .json(&json!({"question":question}))
+                .json(&json!({"question":question,"noteId":note_id,"sessionId":session_id}))
                 .send()
                 .map_err(|_| "助手连接失败，不会自动重发")?;
             if !response
@@ -118,14 +122,19 @@ pub async fn chat(
 #[test]
 fn stream_order_error_cancel() -> Result<()> {
     let input =
-        "data: {\"delta\":\"春\"}\n\ndata:{\"delta\":\"日\"}\r\n\r\ndata:{\"done\":true}\n\n";
+        "data: {\"delta\":\"春\"}\n\ndata:{\"delta\":\"日\"}\r\n\r\ndata:{\"done\":true,\"sessionId\":45}\n\n";
     let stop = AtomicBool::new(false);
     let mut s = String::new();
+    let mut session_id = None;
     read_stream(input.as_bytes(), &stop, |v| {
-        s.push_str(&v);
+        if let Some(id) = v["sessionId"].as_i64() {
+            session_id = Some(id);
+        }
+        s.push_str(v["delta"].as_str().unwrap_or_default());
         true
     })?;
     assert_eq!(s, "春日");
+    assert_eq!(session_id, Some(45));
     assert!(read_stream("data:{\"error\":true}\n".as_bytes(), &stop, |_| true).is_err());
     assert!(read_stream("data:{\"delta\":\"未完\"}\n".as_bytes(), &stop, |_| true).is_err());
     stop.store(true, Ordering::Release);

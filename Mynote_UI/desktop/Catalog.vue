@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { CatalogChange, DesktopRepository, Folder, Status } from './repository'
 
-const props = defineProps<{ status: Status; repo: DesktopRepository; busy: boolean }>()
+const props = defineProps<{ status: Status; repo: DesktopRepository; busy: boolean; initialType?: number }>()
 const emit = defineEmits<{ apply: [change: CatalogChange]; filter: [name: string]; error: [e: unknown] }>()
 const tab = ref('folder')
 const id = ref(0),
@@ -63,6 +63,11 @@ async function changeTab(key: string) {
     }
   }
 }
+onMounted(async () => {
+  if (props.initialType === undefined) return
+  await changeTab('type')
+  if (tab.value === 'type') choose(props.initialType)
+})
 function apply(action: string) {
   const f = folders.value.find((n) => n.id === id.value)
   if (

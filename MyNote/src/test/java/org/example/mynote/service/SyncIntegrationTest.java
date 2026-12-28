@@ -46,7 +46,7 @@ class SyncIntegrationTest {
         u.setStatus(1); u.setDailyGoal(1000); u.setFontSize(16);
         id=users.save(u).getId();
         UserContext.set(id);
-        sync.bootstrap();
+        sync.bootstrap(false);
         tx.executeWithoutResult(t -> {
             var state=journal.lock(id);
             state.strictMode=true;
@@ -159,8 +159,56 @@ class SyncIntegrationTest {
         var removed=send(new Push(UUID.randomUUID(),uid,"TRASH","2","3",deleted,List.of()));
         assertEquals("APPLIED",removed.status());
         assertEquals(deleted,((Snapshot)sync.get(uid).getData()).fields());
+        assertEquals("0",((Map<?,?>)sync.bootstrap(false).getData()).get("maxId"));
+        assertEquals(""+key,((Map<?,?>)sync.bootstrap(true).getData()).get("maxId"));
+        assertEquals(List.of(),((Map<?,?>)sync.page(0,key,10,false).getData()).get("items"));
+        assertEquals(List.of(sync.get(uid).getData()),((Map<?,?>)sync.page(0,key,10,true).getData()).get("items"));
         assertEquals("APPLIED",send(new Push(UUID.randomUUID(),uid,"RESTORE",removed.revision(),"4",f,List.of())).status());
         assertEquals(f,((Snapshot)sync.get(uid).getData()).fields());
+    }
+    @Autowired UserService profiles;
+
+    @Test void profileRaceDoesNotOverwriteNewSettings() {
+        var before=profiles.getProfile();
+        var settings=new org.example.mynote.dto.SettingsDTO();
+        settings.setExpectedVersion(before.getProfileVersion());
+        settings.setWeatherCity("杭州");
+        settings.setDailyGoal(0);
+        settings.setThemeColor("#C06A46");
+        settings.setThemeMode("dark");
+        settings.setNoteBg("grid");
+        settings.setFontSize(18);
+        var saved=profiles.updateSettings(settings);
+        assertNotEquals(before.getProfileVersion(),saved.getProfileVersion());
+        settings.setFontSize(12);
+        assertThrows(BizException.class,()->profiles.updateSettings(settings));
+        var profile=new org.example.mynote.dto.ProfileUpdateDTO();
+        profile.setExpectedVersion(before.getProfileVersion());
+        profile.setUsername("旧昵称");
+        assertThrows(BizException.class,()->profiles.updateProfile(profile));
+        assertEquals(18,profiles.getProfile().getFontSize());
+        assertEquals(before.getUsername(),profiles.getProfile().getUsername());
+    }
+
+    @Test void twoDevicesUseOneDailyLimit() {
+        var day=GrowthService.today();
+        for (String body : List.of("甲".repeat(600),"乙".repeat(600))) {
+            uid=UUID.randomUUID();
+            device=UUID.randomUUID();
+            var p=create(body);
+            var write=new Push(p.opId(),uid,"CREATE","0","1",p.fields(),
+                List.of(new Edit(UUID.randomUUID(),day,"edit","",body)));
+            assertEquals("APPLIED",send(write).status());
+            assertEquals("DUPLICATE",send(write).status());
+        }
+        assertEquals(50,growth.current().xp());
+        var empty=new Fields("实验","","0",1,List.of(),false,false);
+        var erase=new Push(UUID.randomUUID(),uid,"UPDATE","1","2",empty,
+                List.of(new Edit(UUID.randomUUID(),day,"edit","乙".repeat(600),"")));
+        assertEquals("APPLIED",send(erase).status());
+        assertEquals(50,growth.current().xp());
+        var checked=growth.checkIn();
+        assertEquals(checked.xp(),growth.checkIn().xp());
     }
     @Test void receiptAndLateDays() {
         var mon=GrowthService.today().minusDays(2);
@@ -209,7 +257,7 @@ class SyncIntegrationTest {
             Collections.sort(statuses);
             assertEquals(List.of("APPLIED","DUPLICATE","DUPLICATE"),statuses);
             assertEquals(1,notes.list(null,null,null).size());
-            assertEquals(1,((List<?>)((Map<?,?>)sync.page(0,Long.MAX_VALUE,1).getData()).get("items")).size());
+            assertEquals(1,((List<?>)((Map<?,?>)sync.page(0,Long.MAX_VALUE,1,false).getData()).get("items")).size());
         } finally {pool.shutdownNow();}
     }
 }

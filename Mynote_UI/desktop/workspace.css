@@ -10,6 +10,7 @@ body {
     14px/1.6 'Microsoft YaHei UI',
     sans-serif;
 }
+@scope (#app) to (.shared) {
 h1,
 h2,
 p {
@@ -287,7 +288,7 @@ article header {
   display: grid;
   place-items: center;
   background: #231c1850;
-  z-index: 9999;
+  z-index: 1500;
 }
 .modal {
   background: var(--paper-page);
@@ -538,4 +539,46 @@ article footer,
   aside footer {
     min-height: 36px;
   }
+}
+}
+
+.modal.widepanel {
+  width: min(1200px, 96vw);
+  max-height: 94vh;
+  padding: 18px;
+}
+.modal.widepanel > .close {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--paper-page);
+}
+.shared {
+  clear: both;
+}
+.welcome {
+  overflow: auto;
+  align-items:safe center;
+  padding:20px 0;
+}
+.editor {
+  position: relative;
+}
+.editor[class*='pattern-'] .vditor,
+.editor[class*='pattern-'] .vditor-ir {
+  background: transparent;
+}
+
+.drawer {
+  justify-items: end;
+  background: #231c1828;
+}
+.drawer .modal {
+  width: min(610px, 90vw);
+  height: 100vh;
+  max-height: 100vh;
+  border-radius: 12px 0 0 12px;
+}
+.drawer .writer {
+  height: calc(100vh - 90px);
 }

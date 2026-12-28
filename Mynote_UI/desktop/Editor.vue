@@ -1,13 +1,32 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { editorControls } from '../src/components/notes/editorControls'
+import { shallowRef } from 'vue'
+import { markdownOffset, surface, editorRange } from '../src/components/notes/editorPosition'
+import WritingCompanion from '../src/components/notes/WritingCompanion.vue'
 import Vditor from 'vditor'
 import 'vditor/dist/index.css'
 import '../src/styles/editorFonts.css'
 import type { DesktopRepository } from './repository'
 
-const props = defineProps<{ repo: DesktopRepository; content: string; dark: boolean; locked: boolean }>()
-const emit = defineEmits<{ edited: []; error: [message: string]; ready: [] }>()
+const props = defineProps<{
+  repo: DesktopRepository
+  content: string
+  dark: boolean
+  locked: boolean
+  cloudId?: number
+  title: string
+  noteType: number
+  blocked: boolean
+  configured: boolean
+}>()
+const emit = defineEmits<{
+  edited: []
+  accepted: []
+  action: [key: string, instruction?: string]
+  error: [message: string]
+  ready: []
+}>()
 const host = ref<HTMLDivElement>()
 let editor: Vditor | undefined
 let ready = false,
@@ -33,7 +52,20 @@ function read() {
 function acknowledge(text: string) {
   if (ready && !composing && !uploads && read() === text) last = editor!.getValue()
 }
-defineExpose({ read, acknowledge, composingNow: () => composing || uploads > 0 })
+const instance = shallowRef<Vditor>()
+function capture() {
+  const el = editor && surface(editor)
+  if (!editor || !el) return { selection: '' }
+  const selection = editor.getSelection() || ''
+  const raw = markdownOffset(editor, selection, editorRange(el))
+  const offset =
+    raw == null
+      ? undefined
+      : editor.getValue().slice(0, raw).replaceAll('http://xwasset.localhost/upload/image/', '/upload/image/')
+          .length
+  return { selection, offset }
+}
+defineExpose({ capture, read, acknowledge, composingNow: () => composing || uploads > 0 })
 onMounted(() => {
   editor = new Vditor(host.value!, {
     cdn: '/vditor',
@@ -54,6 +86,7 @@ onMounted(() => {
       if (!editor) return
       last = editor.getValue()
       ready = true
+      instance.value = editor
       if (props.locked) editor.disabled()
       emit('ready')
     },
@@ -114,5 +147,16 @@ onBeforeUnmount(() => {
     @input.capture="!composing && emit('edited')"
   >
     <div ref="host"></div>
+    <WritingCompanion
+      v-if="instance && cloudId"
+      :editor="instance"
+      :note-id="cloudId"
+      :note-type="noteType"
+      :title="title"
+      :configured="configured"
+      :blocked="blocked || locked"
+      @changed="emit('accepted')"
+      @action="(k, i) => emit('action', k, i)"
+    />
   </div>
 </template>

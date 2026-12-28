@@ -15,6 +15,10 @@ import lombok.Data;
  */
 @Data
 public class ProfileUpdateDTO {
+    /** 新客户端提交读取资料时的版本，兼容未发送此字段的旧网页。 */
+    @Size(max = 36)
+    private String expectedVersion;
+
 
     /**
      * 昵称

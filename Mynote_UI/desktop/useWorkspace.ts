@@ -1,3 +1,4 @@
+import { reviewedText } from './review'
 import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import {
@@ -265,7 +266,14 @@ export function useWorkspace() {
     clearTimeout(searchTimer)
     searchTimer = window.setTimeout(() => void search().catch(report), 120)
   })
+  let assisted = false
+  function accepted() {
+    assisted = true
+    edit()
+    void flush().catch(report)
+  }
   function useNote(next?: Note) {
+    assisted = false
     note.value = next
     missingImages.value = []
     void checkImages().catch(report)
@@ -318,7 +326,8 @@ export function useWorkspace() {
     saving.value = true
     dirty.value = true
     const write = async () => {
-      const updated = await repo.value!.save({ ...n, fields })
+      const updated = await repo.value!.save({ ...n, fields }, assisted ? 'ai' : undefined)
+      assisted = false
       if (n !== note.value) return
       n.uid = updated.uid
       n.rev = updated.rev
@@ -767,6 +776,26 @@ export function useWorkspace() {
       planSync()
     })
   }
+  async function applyResult(anchor: import('./review').Anchor, proposal: import('./review').Proposal) {
+    await act(async () => {
+      const n = note.value
+      if (!n || dirty.value || inputPending() || n.remote || n.fields.deleted)
+        throw Error('当前稿不可写，请先复制结果')
+      const content = reviewedText(anchor, { uid: n.uid, rev: n.rev, content: snapshot(n).content }, proposal)
+      // A result must never fall back to the ordinary race/merge path.
+      const next = await call<Note>('save', {
+        id: n.id,
+        uid: n.uid,
+        rev: n.rev,
+        source: 'ai',
+        fields: { ...n.fields, content },
+      })
+      useNote(next)
+      panel.value = ''
+      planSync()
+      await update()
+    })
+  }
   function preference() {
     return act(async () => {
       await call('prefs', status.value!.prefs)
@@ -898,6 +927,8 @@ export function useWorkspace() {
     verify,
     onlineAction,
     archives,
+    accepted,
+    applyResult,
     draftChanged,
     readBackup,
     repo,
