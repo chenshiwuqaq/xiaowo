@@ -31,7 +31,7 @@ public class NoteContextBuilder {
 
     /** 只查归属，正文取实时光标片段，不加载同目录笔记、插件或历史。 */
     public List<OpenAiClient.Message> completion(Long userId, AiCompletionDTO draft) {
-        if (!noteDAO.existsByIdAndUserIdAndDeletedFalse(draft.noteId(), userId)) {
+        if (draft.noteId() != null && !noteDAO.existsByIdAndUserIdAndDeletedFalse(draft.noteId(), userId)) {
             throw new BizException(ResultCode.NOT_FOUND);
         }
         var type = types.forUser(userId).require(draft.noteType());

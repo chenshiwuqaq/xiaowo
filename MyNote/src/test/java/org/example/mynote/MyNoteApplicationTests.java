@@ -99,6 +99,31 @@ class MyNoteApplicationTests {
         return models.save(owner, dto).getId();
     }
 
+    @Test
+    void connectionCheckUsesEditsAndKeepsStoredKeyAtOriginalAddress() {
+        Long id = model(userId, "stored");
+        var dto = new AiTestDTO();
+        dto.setId(id);
+        dto.setBaseUrl("https://example.invalid/");
+        dto.setModelName("edited");
+        when(client.chatOnce(any(), anyList())).thenAnswer(call -> {
+            var runtime = call.getArgument(0, org.example.mynote.ai.AiRuntimeConfig.class);
+            assertEquals("edited", runtime.getModelName());
+            assertEquals("test-fixture", runtime.getApiKey());
+            return "好";
+        });
+        assertEquals(true, models.test(userId, dto).get("ok"));
+        dto.setBaseUrl("https://another.invalid");
+        assertThrows(BizException.class, () -> models.test(userId, dto));
+        assertThrows(BizException.class, () -> models.test(createUser(), dto));
+        var update = new AiConfigSaveDTO();
+        update.setId(id);
+        update.setBaseUrl(dto.getBaseUrl());
+        update.setProviderCode("mock");
+        update.setModelName("edited");
+        assertThrows(BizException.class, () -> models.save(userId, update));
+    }
+
     private SettingsDTO settings() {
         var dto = new SettingsDTO();
         dto.setFontSize(16);
@@ -283,6 +308,25 @@ class MyNoteApplicationTests {
     }
 
     @Test
+    void localDraftCompletionRequiresOptInAndNeverReadsASavedNote() {
+        var draft = new AiCompletionDTO(null, "本机草稿", 3, "天色渐渐", "", null, 1L);
+        model(userId, "quick");
+        assertThrows(BizException.class, () -> ai.completion(userId, draft));
+        verifyNoInteractions(client);
+        var prefs = settings();
+        prefs.setAiAutomatic(true);
+        profiles.updateSettings(prefs);
+        assertTrue(ai.status(userId).isDraftCompletion());
+        when(client.complete(any(), anyList())).thenAnswer(call -> {
+            java.util.List<OpenAiClient.Message> messages = call.getArgument(1);
+            assertTrue(messages.get(1).getContent().contains("天色渐渐"));
+            assertFalse(messages.get(1).getContent().contains("原文"));
+            return "暗了下来。";
+        });
+        assertEquals("暗了下来。", ai.completion(userId, draft));
+    }
+
+    @Test
     void predictionUsesOnlyCurrentDraftAndRejectsUnownedNotes() {
         var draft = new AiCompletionDTO(noteId, "临时标题", 3, "还剩", "放学了", null, 4L);
         assertThrows(BizException.class, () -> ai.completion(createUser(), draft));
@@ -302,12 +346,16 @@ class MyNoteApplicationTests {
             return "三天。";
         });
         assertEquals("三天。", ai.completion(userId, draft));
+        doReturn("天。一个更长的说明。\n后文", "一周。" + "余".repeat(61))
+                .when(client).complete(any(), anyList());
+        assertEquals("天。", ai.completion(userId, draft));
+        assertEquals("一周。", ai.completion(userId, draft));
         doReturn("[SKIP]", "一\n二", "字".repeat(61)).when(client).complete(any(), anyList());
         for (int i = 0; i < 3; i++) assertEquals("", ai.completion(userId, draft));
         prefs.setAiAutomatic(false);
         profiles.updateSettings(prefs);
         assertThrows(BizException.class, () -> ai.completion(userId, draft));
-        verify(client, times(4)).complete(any(), anyList());
+        verify(client, times(6)).complete(any(), anyList());
         assertEquals("原文，原文", notes.findById(noteId).orElseThrow().getContent());
     }
 

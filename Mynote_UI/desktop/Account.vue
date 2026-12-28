@@ -13,7 +13,6 @@ import {
   ArrowRight,
 } from '@element-plus/icons-vue'
 import { account, mediaUrl } from './bridge'
-import { aiApi } from '../src/api'
 import ProfileSection from '../src/components/settings/ProfileSection.vue'
 import PasswordSection from '../src/components/settings/PasswordSection.vue'
 import GrowthSection from '../src/components/settings/GrowthSection.vue'
@@ -22,7 +21,7 @@ import WritingSection from '../src/components/settings/WritingSection.vue'
 const Models = defineAsyncComponent(() => import('../src/components/settings/AiModelSection.vue'))
 const props = defineProps<{ active: boolean; name: string; cloud: boolean }>()
 const section = defineModel<string>('section', { required: true })
-const emit = defineEmits<{ connect: []; guide: []; refresh: [configured: boolean]; restore: [] }>()
+const emit = defineEmits<{ connect: []; guide: []; refresh: []; restore: [] }>()
 const tabs = [
   { id: 'profile', title: '个人资料', icon: User },
   { id: 'growth', title: '成长与头衔', icon: Medal },
@@ -48,11 +47,7 @@ async function reload() {
   }
 }
 function refreshModels() {
-  if (props.active)
-    void aiApi
-      .status()
-      .then((a) => emit('refresh', a.configured))
-      .catch(() => {})
+  if (props.active) emit('refresh')
 }
 watch(
   () => props.active,

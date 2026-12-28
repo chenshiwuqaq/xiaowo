@@ -10,6 +10,7 @@ import { caret, editorRange, insertPlain, surface, type Caret } from './editorPo
 const props = defineProps<{
   editor: Vditor
   noteId?: number
+  draftCompletion?: boolean
   title: string
   noteType: number
   blocked: boolean
@@ -52,7 +53,7 @@ const events = new AbortController()
 const signal = events.signal
 
 function canPredict() {
-  return !!props.noteId && prefs.value.automatic && (props.configured || !!prefs.value.models.completion)
+  return (!!props.noteId || props.draftCompletion) && prefs.value.automatic && (props.configured || !!prefs.value.models.completion)
 }
 function blocked() {
   return document.hidden || props.blocked || composing || dragging || !matchMedia('(pointer: fine)').matches
@@ -74,7 +75,7 @@ function cancel() {
   suggestion.value = ''
   shell.style.removeProperty('--companion-space')
 }
-watch(() => [props.blocked, props.noteId, props.noteType, props.title, props.configured, prefs.value], () => {
+watch(() => [props.blocked, props.noteId, props.draftCompletion, props.noteType, props.title, props.configured, prefs.value], () => {
   lastContext = ''
   cancel()
 })
@@ -171,7 +172,7 @@ async function preview(text: string, pos: Caret) {
 
 async function predict(previous?: string) {
   const userId = user.profile?.id
-  if (!props.noteId || !userId || !canPredict() || blocked() || request) return
+  if (!userId || !canPredict() || blocked() || request) return
   const pos = current()
   if (!pos || (suggestion.value && !previous)) return
   const before = pos.before.slice(-1200)

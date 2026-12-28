@@ -273,13 +273,31 @@ const paperStyle = computed(() => {
 onMounted(() => window.addEventListener('workspace-link', workspaceLink))
 onUnmounted(() => window.removeEventListener('workspace-link', workspaceLink))
 const replay = ref(false)
+const draftCompletion = ref(false)
 const configured = ref(false),
   anchor = ref<Anchor>(),
   quick = ref(''),
   instruction = ref('')
+let aiRequest = 0
+async function refreshModels() {
+  const r = repo.value
+  const id = ++aiRequest
+  if (!r || !activeCloud.value) return
+  try {
+    const ai = await aiApi.status()
+    if (id === aiRequest && r === repo.value && activeCloud.value) {
+      configured.value = ai.configured
+      draftCompletion.value = ai.draftCompletion === true
+    }
+  } catch {
+    /* Keep editing when the model service is unavailable. */
+  }
+}
 watch([repo, activeCloud], async ([r, online]) => {
+  aiRequest++
   assistant.value = false
   configured.value = false
+  draftCompletion.value = false
   anchor.value = undefined
   quick.value = instruction.value = ''
   if (r && r.account !== 3) {
@@ -304,8 +322,7 @@ watch([repo, activeCloud], async ([r, online]) => {
     }
     if (!status.value?.prefs.brand && view.value !== 'settings')
       await applyAppearance(new CustomEvent('saved-appearance', { detail: settings(p) }))
-    const ai = await aiApi.status()
-    if (r === repo.value) configured.value = ai.configured
+    await refreshModels()
   } catch {
     /* Local editing does not depend on profile or model availability. */
   }
@@ -498,7 +515,7 @@ const date = (v: number) =>
           replay = true;
           panel = 'guide'
         "
-        @refresh="configured = $event"
+        @refresh="refreshModels"
         @restore="restoreTheme"
       >
         <template #types
@@ -888,8 +905,9 @@ const date = (v: number) =>
             :title="note.fields.title"
             :note-type="note.fields.noteType"
             :style="paperStyle"
-            :blocked="!!panel || syncing || view !== 'notes'"
+            :blocked="!!panel || view !== 'notes'"
             :configured="configured"
+            :draft-completion="draftCompletion"
             @action="tools"
             @accepted="accepted"
             @mouseup="assistant && tools()"

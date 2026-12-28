@@ -85,7 +85,9 @@ async function request<T>(method: string, url: string, data?: unknown, extra: Op
     ((url === '/auth/check-account' && method === 'GET') ||
       (url === '/auth/reset-password' && method === 'POST'))
   ) {
-    return invoke<T>('workspace', { op: url.slice(6), session: '', q: data || extra.params })
+    return invoke<T>('workspace', { op: url.slice(6), session: '', q: data || extra.params }).catch((error) => {
+      throw Error(String(error))
+    })
   }
   const repo = current()
   check(repo, extra.signal)

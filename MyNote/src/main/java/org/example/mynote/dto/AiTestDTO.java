@@ -5,7 +5,7 @@ import lombok.Data;
 import java.io.Serializable;
 
 /**
- * 连通性测试入参。传 id 用已存配置，否则用表单里的临时值。
+ * 连通性测试入参。只传 id 时检查已存配置，带表单时检查临时值。
  *
  * @author MyNote
  */

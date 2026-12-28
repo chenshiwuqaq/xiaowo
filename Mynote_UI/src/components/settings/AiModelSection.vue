@@ -194,7 +194,7 @@ function validate(): string | null {
     return '随机温度（temperature）要在 0 ~ 2 之间'
   }
   const maxTokens = Number(form.maxTokens)
-  if (!Number.isFinite(maxTokens) || maxTokens <= 0 || maxTokens > 32768) {
+  if (!Number.isInteger(maxTokens) || maxTokens <= 0 || maxTokens > 32768) {
     return '最大输出 token 要在 1 ~ 32768 之间'
   }
   return null
@@ -247,7 +247,7 @@ async function testForm() {
   const baseUrl = form.baseUrl.trim()
   const modelName = form.modelName.trim()
   if (!baseUrl || !modelName) {
-    say('err', '请先填好 API 地址与模型名，再测连通')
+    say('err', '请填写 API 地址和模型名')
     return
   }
   testing.value = true
@@ -346,7 +346,7 @@ function keyText(cfg: AiConfig): string {
       </svg>
       <div>
         <p class="privacy__main">笔记内容与上下文会发送给你所选的模型服务商。</p>
-        <p class="muted tiny">密钥保存在你自己的后端，仅用于转发请求；发送出去的文本是否被服务商留存，取决于对方条款。</p>
+        <p class="muted tiny">密钥由小窝服务器加密保存。文本留存规则以模型服务商条款为准。</p>
       </div>
     </div>
 
@@ -364,7 +364,7 @@ function keyText(cfg: AiConfig): string {
     <p v-if="loadingList" class="muted tiny">加载配置列表…</p>
     <template v-else>
       <div v-if="!configs.length" class="empty muted">
-        还没有配置任何模型。未配置时，AI 相关功能会退回本地规则（润色词表、提纲模板等），也能用，只是没那么聪明。
+        添加模型后即可使用对话和伴写。
       </div>
       <ul v-else class="cfg-list">
         <li v-for="(cfg, idx) in configs" :key="cfg.id ?? `${cfg.providerCode}-${cfg.modelName}-${idx}`" class="cfg">
@@ -429,19 +429,18 @@ function keyText(cfg: AiConfig): string {
             spellcheck="false"
             :placeholder="selectedProvider?.baseUrl || 'https://api.example.com/v1'"
           />
-          <span class="field-row__hint muted">切换服务商会自动填入它的默认地址，代理或自建网关可以手动改。</span>
         </label>
 
         <label class="field-row">
           <span class="field-row__label">模型名</span>
-          <AppSelect v-model="form.modelName" editable aria-label="模型名" placeholder="从候选里选，或直接填自定义模型名"
+          <AppSelect v-model="form.modelName" editable aria-label="模型名" placeholder="选择或输入模型名"
             :options="(selectedProvider?.models ?? []).map(name => ({ value: name, label: name }))" />
         </label>
 
         <label class="field-row">
           <span class="field-row__label">API Key</span>
           <input v-model="form.apiKey" class="field" type="password" autocomplete="new-password" spellcheck="false" :placeholder="apiKeyPlaceholder" />
-          <span class="field-row__hint muted">编辑时留空（或保留含 **** 的掩码）表示保持原密钥不变；要换就完整重填。</span>
+          <span class="field-row__hint muted">地址不变时，留空可保留原密钥。</span>
         </label>
 
         <div class="field-row">
@@ -450,12 +449,12 @@ function keyText(cfg: AiConfig): string {
             <input v-model.number="form.temperature" type="range" min="0" max="2" step="0.1" aria-label="随机温度" />
             <span class="range-line__value metric">{{ Number(form.temperature).toFixed(1) }}</span>
           </div>
-          <span class="field-row__hint muted">越低越稳（润色、摘要 0.3~0.7），越高越发散（头脑风暴 1.0+）。0 ~ 2。</span>
+          <span class="field-row__hint muted">数值越高，回答越多样。</span>
         </div>
 
         <label class="field-row">
           <span class="field-row__label">最大输出 token</span>
-          <input v-model.number="form.maxTokens" class="field" type="number" min="1" max="32768" step="256" />
+          <input v-model.number="form.maxTokens" class="field" type="number" min="1" max="32768" step="1" />
         </label>
 
         <label class="toggle-line">

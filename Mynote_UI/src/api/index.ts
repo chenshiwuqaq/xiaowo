@@ -184,7 +184,7 @@ export const homeApi = {
 /** AI 助手接口 */
 export const aiApi = {
   completion: (data: {
-    noteId: number; title: string; noteType: number; before: string; after: string; version: number; previous?: string
+    noteId?: number; title: string; noteType: number; before: string; after: string; version: number; previous?: string
   }, signal: AbortSignal) => post<string>('/ai/completion', data, { signal, timeout: 9500 }),
   status: () => get<AiStatus>('/ai/status'),
   // 同步调用模型的接口耗时可能超过默认 30s（后端读超时 120s），这里单独放宽到 130s

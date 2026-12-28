@@ -822,7 +822,6 @@ defineExpose({ setQuestion, quickAction })
             <div v-if="!messages.length" class="ai__empty">
               <span class="ai__empty-icon" aria-hidden="true">✨</span>
               <strong>开启你的第一次对话吧</strong>
-              <p class="muted">在下方输入问题，或切到右侧「工具」用改写 / 快捷动作帮你想。</p>
             </div>
             <div v-for="(m, i) in messages" :key="i" class="msg" :class="`msg--${m.role}`">
               <div class="msg__text" v-html="m.content ? renderMarkdown(m.content) : (streaming && i === messages.length - 1 ? '正在想…' : '')"></div>

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BIN = Path(shutil.which("mysqld.exe")).resolve().parent
 
 
-def run():
+def run(verify=None):
     with tempfile.TemporaryDirectory(prefix="mysql-", dir=ROOT.parent / "out") as tmp:
         root = Path(tmp)
         common = [BIN / "mysqld.exe", "--no-defaults", f"--basedir={BIN.parent}",
@@ -54,6 +54,8 @@ def run():
                             XW_TEST_URL=f"jdbc:mysql://127.0.0.1:{port}/newnote?useSSL=false&serverTimezone=Asia/Shanghai",
                             XW_TEST_DRIVER="com.mysql.cj.jdbc.Driver",
                             XW_TEST_DIALECT="org.hibernate.dialect.MySQLDialect", XW_TEST_SCHEMA="none")
+            if verify is not None:
+                return verify(root, settings, sql)
             subprocess.run([shutil.which("mvn.cmd"), "-o", "-Dtest=SyncIntegrationTest", "test"],
                            env=settings, cwd=ROOT, check=True)
         finally:

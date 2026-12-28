@@ -179,7 +179,6 @@ async function saveToAccount() {
     <div class="group group--line">
       <div>
         <h3 class="group__title">日间 / 夜间</h3>
-        <p class="muted tiny">夜间只是把纸换成暖褐，不做纯黑，深夜写字不刺眼。</p>
       </div>
       <div class="segment" role="group" aria-label="深浅色">
         <button type="button" class="segment__btn" :class="{ 'segment__btn--active': theme.mode === 'light' }" @click="theme.mode = 'light'">
@@ -209,7 +208,6 @@ async function saveToAccount() {
     <!-- 编辑区背景 -->
     <div class="group">
       <h3 class="group__title">编辑区背景</h3>
-      <p class="muted tiny">选一款底纹，或上传一张喜欢的图片铺在正文背后；它也会作为小窝的氛围底图，图片上会垫一层纸色，保证字迹清楚。</p>
       <div class="bg-grid">
         <button
           v-for="bg in theme.PAGE_BGS"

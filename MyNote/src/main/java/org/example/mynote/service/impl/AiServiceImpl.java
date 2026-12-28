@@ -189,6 +189,8 @@ public class AiServiceImpl implements AiService {
 
     // 客户端取消请求时，上游模型可能仍在生成。避免同一个用户重复计费。
     private final java.util.Set<Long> predicting = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.regex.Pattern FIRST_SENTENCE =
+            java.util.regex.Pattern.compile("^[^\\p{Cc}\\p{Zl}\\p{Zp}。！？!?]{1,59}[。！？!?]");
     private final CompletionQuota completionQuota = new CompletionQuota();
 
     @Override
@@ -199,8 +201,15 @@ public class AiServiceImpl implements AiService {
             var model = requireRuntime(userId, "completion");
             if (!completionQuota.take(userId, System.currentTimeMillis())) return "";
             String text = openAiClient.complete(model, messages).strip();
-            if (text.isEmpty() || text.equals("[SKIP]") || text.equals(dto.previous())
-                    || text.codePointCount(0, text.length()) > 60 || text.contains("```")
+            // 部分模型在完整补句后继续分段解释。只展示可独立结束的短首句。
+            if (text.contains("[SKIP]") || text.contains("```")) return "";
+            if (text.codePointCount(0, text.length()) > 60 || text.contains("\n") || text.contains("\r")) {
+                var sentence = FIRST_SENTENCE.matcher(text);
+                if (!sentence.find()) return "";
+                text = sentence.group();
+            }
+            if (text.isEmpty() || text.equals(dto.previous())
+                    || text.codePointCount(0, text.length()) > 60
                     || text.chars().anyMatch(Character::isISOControl)
                     || dto.before().endsWith(text) || dto.after().startsWith(text)) return "";
             return text;

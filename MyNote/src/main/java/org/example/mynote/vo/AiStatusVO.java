@@ -19,6 +19,9 @@ public class AiStatusVO implements Serializable {
      */
     private Boolean configured;
 
+    /** 支持没有云端编号的本机稿。只使用请求内的上下文。 */
+    private final boolean draftCompletion = true;
+
     /**
      * 当前默认模型名
      */

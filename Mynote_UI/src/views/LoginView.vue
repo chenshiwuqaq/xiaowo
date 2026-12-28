@@ -31,6 +31,7 @@ const AUTH_CODE = {
   ACCOUNT_EMAIL_MISMATCH: 1003,
 } as const
 
+const ACCOUNT_RE = /^[A-Za-z0-9_]{4,20}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const mode = ref<Mode>('login')
@@ -59,9 +60,9 @@ const busy = computed(() => resetting.value || userStore.loading)
 const isNight = computed(() => themeStore.mode === 'dark')
 
 const COPY = {
-  login: { title: '欢迎回家', go: '开门，回家', loading: '正在开门…' },
-  register: { title: '安一个新窝', go: '落户小窝', loading: '正在铺窝…' },
-  reset: { title: '重新配一把钥匙', go: '换上新钥匙', loading: '正在配钥匙…' },
+  login: { title: '欢迎回家', go: '登录', loading: '登录中…' },
+  register: { title: '创建账号', go: '注册并登录', loading: '注册中…' },
+  reset: { title: '找回密码', go: '重置密码', loading: '重置中…' },
 } as const
 const copy = computed(() => COPY[mode.value])
 
@@ -124,7 +125,7 @@ function errMessage(error: unknown): string {
 async function checkAccountOnBlur() {
   if (mode.value !== 'register') return
   const account = form.account.trim()
-  if (account.length < 3) {
+  if (!ACCOUNT_RE.test(account)) {
     accountState.value = 'idle'
     accountNote.value = ''
     return
@@ -137,7 +138,7 @@ async function checkAccountOnBlur() {
     if (seq !== checkSeq.value || mode.value !== 'register') return
     if (usable) {
       accountState.value = 'available'
-      accountNote.value = '这个名儿还空着，能用'
+      accountNote.value = '账号可用'
     } else {
       accountState.value = 'taken'
       accountNote.value = '账号已被占用，换一个试试'
@@ -163,20 +164,22 @@ function validate(): boolean {
     ok = false
   }
   const account = form.account.trim()
-  if (!account) fail('account', '先告诉我账号')
-  if (!form.password) fail('password', '别忘了密码')
+  if (!account) fail('account', '请输入账号')
+  if (!form.password) fail('password', '请输入密码')
 
   if (mode.value === 'register') {
-    if (account && account.length < 3) fail('account', '账号至少 3 个字符')
-    if (!form.username.trim()) fail('username', '想让我怎么称呼你？')
-    if (form.password && form.password.length < 6) fail('password', '密码至少 6 位')
+    if (account && !ACCOUNT_RE.test(account)) fail('account', '账号须为 4–20 位字母、数字或下划线')
+    if (form.username.trim().length > 50) fail('username', '昵称最多 50 个字')
+    if (!form.username.trim()) fail('username', '请输入昵称')
+    if (form.password && (form.password.length < 6 || form.password.length > 32)) fail('password', '密码须为 6–32 位')
     if (form.confirm !== form.password || !form.confirm) fail('confirm', '两次密码不一致')
     if (!EMAIL_RE.test(form.email.trim())) fail('email', '邮箱格式不太对')
   } else if (mode.value === 'reset') {
-    if (form.password && form.password.length < 6) fail('password', '新密码至少 6 位')
+    if (form.password && (form.password.length < 6 || form.password.length > 32)) fail('password', '新密码须为 6–32 位')
     if (form.confirm !== form.password || !form.confirm) fail('confirm', '两次密码不一致')
     if (!EMAIL_RE.test(form.email.trim())) fail('email', '邮箱格式不太对')
   }
+  if (mode.value !== 'login' && form.email.trim().length > 100) fail('email', '邮箱最多 100 个字符')
   return ok
 }
 
@@ -187,7 +190,7 @@ function describeError(error: unknown): string {
   }
   if (code === AUTH_CODE.ACCOUNT_EXISTS) {
     fieldErrors.account = '账号已存在，换一个吧'
-    return '这个窝已经有人住了，换个账号再试'
+    return '账号已被使用'
   }
   if (code === AUTH_CODE.ACCOUNT_EMAIL_MISMATCH) {
     fieldErrors.email = '邮箱与账号不匹配'
@@ -231,22 +234,13 @@ async function onSubmit() {
       resetting.value = true
       await authApi.resetPassword({ account, email: form.email.trim(), newPassword: form.password })
       switchMode('login')
-      goodNews.value = '钥匙重新配好了，用新密码开门吧'
+      goodNews.value = '密码已重置，请使用新密码登录'
     }
   } catch (error) {
     banner.value = describeError(error)
   } finally {
     resetting.value = false
   }
-}
-
-/** 演示账号：填完直接提交。新用户先"进屋看一眼"比读一段说明更有说服力。 */
-function useDemo() {
-  if (mode.value !== 'login') switchMode('login')
-  form.account = 'chenjie'
-  form.password = '123456'
-  resetErrors()
-  void onSubmit()
 }
 
 function setBrand(color: string) {
@@ -306,7 +300,7 @@ function toggleLamp() {
 
       <div class="greeting anim-fade-up">
         <h2>{{ greetLine }}</h2>
-        <p class="muted">推门进去，你的笔记还在小窝里等着你。写下的字，都不会丢。</p>
+        <p class="muted">随时记录，离线也能继续写。</p>
       </div>
 
       <footer class="looks">
@@ -366,12 +360,12 @@ function toggleLamp() {
             class="field"
             :class="{ 'field--bad': fieldErrors.account }"
             autocomplete="username"
-            placeholder="你的账号"
+            :placeholder="mode === 'register' ? '4–20 位字母、数字或下划线' : '输入账号'"
             @input="onInput('account')"
             @blur="checkAccountOnBlur"
           />
           <p v-if="fieldErrors.account" class="note note--bad">{{ fieldErrors.account }}</p>
-          <p v-else-if="accountState === 'checking'" class="note note--muted">在问这个名字被占了没…</p>
+          <p v-else-if="accountState === 'checking'" class="note note--muted">正在检查账号…</p>
           <p
             v-else-if="accountNote"
             class="note"
@@ -390,7 +384,7 @@ function toggleLamp() {
             v-model="form.username"
             class="field"
             :class="{ 'field--bad': fieldErrors.username }"
-            placeholder="以后大家怎么称呼你"
+            placeholder="输入昵称"
             @input="onInput('username')"
           />
           <p v-if="fieldErrors.username" class="note note--bad">{{ fieldErrors.username }}</p>
@@ -406,7 +400,7 @@ function toggleLamp() {
               :class="{ 'field--bad': fieldErrors.password }"
               :type="reveal ? 'text' : 'password'"
               :autocomplete="mode === 'login' ? 'current-password' : 'new-password'"
-              :placeholder="mode === 'reset' ? '至少 6 位' : '别告诉别人'"
+              :placeholder="mode === 'reset' ? '6–32 位' : '输入密码'"
               @input="onInput('password')"
             />
             <button type="button" class="reveal" @click="reveal = !reveal">
@@ -426,7 +420,7 @@ function toggleLamp() {
               :class="{ 'field--bad': fieldErrors.confirm }"
               type="password"
               autocomplete="new-password"
-              placeholder="再敲一遍"
+              placeholder="再次输入密码"
               @input="onInput('confirm')"
             />
             <p v-if="fieldErrors.confirm" class="note note--bad">{{ fieldErrors.confirm }}</p>
@@ -453,21 +447,7 @@ function toggleLamp() {
           {{ busy ? copy.loading : copy.go }}
         </button>
 
-        <div class="foot">
-          <template v-if="mode === 'login'">
-            <button type="button" class="lnk" @click="switchMode('register')">还没窝？注册一个</button>
-            <span class="dotsep">·</span>
-            <button type="button" class="lnk" @click="switchMode('reset')">忘了钥匙</button>
-          </template>
-          <template v-else>
-            <button type="button" class="lnk" @click="switchMode('login')">想起钥匙了，回去登录</button>
-          </template>
-        </div>
-
-<!--        <div v-if="mode === 'login'" class="demo">-->
-<!--          <button type="button" class="btn btn&#45;&#45;sm" @click="useDemo">用演示账号直接进屋</button>-->
-<!--          <p class="muted">演示账号 chenjie / 123456 —— 点一下自动登录，先看看屋里的样子</p>-->
-<!--        </div>-->
+        <button v-if="mode !== 'login'" type="button" class="lnk" @click="switchMode('login')">返回登录</button>
         <slot name="local" />
       </form>
     </section>

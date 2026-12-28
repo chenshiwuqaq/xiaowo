@@ -97,9 +97,14 @@ public class AiConfigServiceImpl implements AiConfigService {
             entity.setUserId(userId);
             entity.setCreateTime(LocalDateTime.now());
         }
+        String address = normalizeBaseUrl(dto.getBaseUrl());
+        if (!isNew && !address.equals(entity.getBaseUrl()) && !isBlank(entity.getApiKey())
+                && keepStoredKey(dto.getApiKey())) {
+            throw new BizException("更换接口地址时请重新填写 API Key");
+        }
         entity.setProviderCode(dto.getProviderCode());
         entity.setProviderName(blankToDefault(dto.getProviderName(), providerNameOf(dto.getProviderCode())));
-        entity.setBaseUrl(normalizeBaseUrl(dto.getBaseUrl()));
+        entity.setBaseUrl(address);
         entity.setModelName(dto.getModelName().trim());
         entity.setTemperature(dto.getTemperature() == null ? new BigDecimal("0.70") : dto.getTemperature());
         entity.setMaxTokens(dto.getMaxTokens() == null || dto.getMaxTokens() <= 0 ? 2048 : dto.getMaxTokens());
@@ -221,37 +226,28 @@ public class AiConfigServiceImpl implements AiConfigService {
         return result;
     }
 
-    /**
-     * 解析测试用的运行时配置：优先用已存配置，其次用表单临时值（掩码 Key 沿用已存密文）。
-     *
-     * @param userId 用户 id
-     * @param dto    测试入参
-     * @return 配置，信息不全时返回 null
-     */
+    private boolean keepStoredKey(String key) {
+        return isBlank(key) || key.contains(MASK_MARK);
+    }
+
+    /** 列表只传 id，编辑表单以未保存的值为准。旧密钥只可用于原地址。 */
     private AiRuntimeConfig resolveForTest(Long userId, AiTestDTO dto) {
-        if (dto.getId() != null) {
-            AiConfigDO config = require(userId, dto.getId());
-            String plain = aesUtil.decrypt(config.getApiKey());
-            if (plain == null) {
-                return null;
-            }
-            return new AiRuntimeConfig(config.getBaseUrl(), config.getModelName(), plain, config.getTemperature(),
-                    config.getMaxTokens(), config.getProviderName());
-        }
-        if (isBlank(dto.getBaseUrl()) || isBlank(dto.getModelName())) {
-            return null;
-        }
+        AiConfigDO stored = dto.getId() == null ? null : require(userId, dto.getId());
+        boolean savedOnly = stored != null && isBlank(dto.getBaseUrl()) && isBlank(dto.getModelName())
+                && isBlank(dto.getApiKey());
+        if (!savedOnly && (isBlank(dto.getBaseUrl()) || isBlank(dto.getModelName()))) return null;
+        String address = savedOnly ? stored.getBaseUrl() : normalizeBaseUrl(dto.getBaseUrl());
+        String name = savedOnly ? stored.getModelName() : dto.getModelName().trim();
         String key = dto.getApiKey();
-        if (key != null && key.contains(MASK_MARK)) {
-            // 表单里回显的是掩码，测试时补回真实 Key
-            AiConfigDO stored = aiConfigDAO.findFirstByIdAndUserId(dto.getId(), userId);
-            key = stored == null ? null : aesUtil.decrypt(stored.getApiKey());
+        if (keepStoredKey(key)) {
+            if (stored == null) return null;
+            if (!address.equals(stored.getBaseUrl())) {
+                throw new BizException("更换接口地址时请重新填写 API Key");
+            }
+            key = aesUtil.decrypt(stored.getApiKey());
         }
-        if (isBlank(key)) {
-            return null;
-        }
-        return new AiRuntimeConfig(normalizeBaseUrl(dto.getBaseUrl()), dto.getModelName().trim(), key,
-                new BigDecimal("0.70"), 64, "测试");
+        if (isBlank(key)) return null;
+        return new AiRuntimeConfig(address, name, key.trim(), new BigDecimal("0.70"), 64, "连接检查");
     }
 
     /**

@@ -279,3 +279,61 @@ fn offline_window() -> Result<()> {
     assert_eq!(store::status(&c)?["pending"], 1);
     Ok(())
 }
+
+// This opt-in test runs alone in its own test process. The release build has no endpoint override.
+pub static TEST_API: std::sync::OnceLock<(String, Vec<u8>)> = std::sync::OnceLock::new();
+
+#[test]
+#[ignore = "需要临时 HTTPS 后端、独立 MySQL 和本机 Ollama"]
+fn account_model_window() -> Result<()> {
+    use std::time::Duration;
+    let dir = tempfile::tempdir()?;
+    let root = dir.path().to_owned();
+    let port = std::env::var("XW_LOCAL_PORT")?.parse::<u16>()?;
+    let model_port = std::env::var("XW_MODEL_PORT")?.parse::<u16>()?;
+    let cert = std::fs::read(std::env::var_os("XW_LOCAL_CERT").ok_or("缺少临时证书")?)?;
+    TEST_API
+        .set((format!("https://127.0.0.1:{port}/api"), cert))
+        .map_err(|_| "重复设置")?;
+    let script = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/account-model.js"),
+    )?
+    .replace("__MODEL_PORT__", &model_port.to_string());
+    let (tx, rx) = std::sync::mpsc::channel();
+    let exit = tauri::Builder::default()
+        .any_thread()
+        .setup(move |app| {
+            let profile = root.join("browser");
+            app.manage(Arc::new(Mutex::new(Workspace {
+                root,
+                ..Default::default()
+            })));
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(240));
+                handle.exit(1);
+            });
+            tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
+                .data_directory(profile)
+                .visible(true)
+                .title("小窝 · 隔离验收")
+                .initialization_script(script)
+                .on_document_title_changed(move |w, title| {
+                    if let Some(stage) = title.strip_prefix("check:") {
+                        println!("WebView2 {stage}");
+                        if stage == "done" || stage.starts_with("failed") {
+                            let _ = tx.send(stage.to_string());
+                            w.app_handle().exit(0);
+                        }
+                    }
+                })
+                .build()?;
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![workspace, online::chat])
+        .build(tauri::generate_context!())?
+        .run_return(|_, _| {});
+    assert_eq!(exit, 0, "窗口验收超时");
+    assert_eq!(rx.recv_timeout(Duration::from_secs(1))?, "done");
+    Ok(())
+}

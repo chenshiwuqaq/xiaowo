@@ -5,7 +5,14 @@ use reqwest::{
     redirect::Policy,
 };
 use std::{io::Read, time::Duration};
-const ORIGIN: &str = "https://47.121.202.205/api";
+const PRODUCTION: &str = "https://47.121.202.205/api";
+fn origin() -> &'static str {
+    #[cfg(test)]
+    if let Some(url) = super::acceptance::TEST_API.get() {
+        return &url.0;
+    }
+    PRODUCTION
+}
 pub const EXPIRED: &str = "登录已过期，请重新验证。本机文稿已保留";
 const UNAVAILABLE: &str = "无法连接小窝 HTTPS 服务，请检查网络、系统时间和证书";
 const MAX: u64 = 96 * 1024 * 1024;
@@ -23,7 +30,13 @@ pub struct Cloud {
     pub fixture: Option<Arc<dyn Fn(reqwest::blocking::Request) -> Result<Value> + Send + Sync>>,
 }
 fn client() -> Result<Client> {
-    Ok(Client::builder()
+    let builder = Client::builder();
+    #[cfg(test)]
+    let builder = match super::acceptance::TEST_API.get() {
+        Some((_, cert)) => builder.add_root_certificate(reqwest::Certificate::from_der(cert)?),
+        None => builder,
+    };
+    Ok(builder
         .https_only(true)
         .redirect(Policy::none())
         .no_proxy()
@@ -75,6 +88,8 @@ fn decode(req: RequestBuilder, probe: bool) -> Result<Value> {
         Some(403) => Err("当前账号没有操作权限".into()),
         Some(404) if probe => Ok(Value::Null),
         Some(1001) => Err("账号或密码不正确".into()),
+        Some(1002) => Err("账号已存在（1002）".into()),
+        Some(1003) => Err("账号与注册邮箱不匹配（1003）".into()),
         Some(4092) => Err("账号设置已变化，请重新加载后核对".into()),
         Some(4091) => Err("网页端已更新，请先同步并比较版本".into()),
         Some(n) => Err(format!("云端未接受请求（{n}）").into()),
@@ -97,7 +112,7 @@ pub fn profile_media(api: &Cloud, q: &Value) -> Result<Value> {
     {
         return Err("图片未关联本账号".into());
     }
-    let origin = ORIGIN.strip_suffix("/api").ok_or("服务地址无效")?;
+    let origin = origin().strip_suffix("/api").ok_or("服务地址无效")?;
     let resp = api
         .http
         .get(format!("{origin}{path}"))
@@ -120,7 +135,7 @@ pub fn profile_media(api: &Cloud, q: &Value) -> Result<Value> {
 
 pub fn account_action(op: &str, q: &Value) -> Result<Value> {
     if op == "check-account" {
-        let mut url = reqwest::Url::parse(&format!("{ORIGIN}/auth/check-account"))?;
+        let mut url = reqwest::Url::parse(&format!("{}/auth/check-account", origin()))?;
         url.query_pairs_mut()
             .append_pair("account", string(&q["account"])?);
         let result = decode(client()?.get(url), false)?;
@@ -132,7 +147,7 @@ pub fn account_action(op: &str, q: &Value) -> Result<Value> {
         _ => return Err("不支持的账号操作".into()),
     };
     // Registration may return credentials. Never forward them to the renderer.
-    decode(client()?.post(format!("{ORIGIN}{path}")).json(q), false)?;
+    decode(client()?.post(format!("{}{path}", origin())).json(q), false)?;
     Ok(Value::Null)
 }
 impl Cloud {
@@ -152,7 +167,7 @@ impl Cloud {
         }
         let http = client()?;
         let data = decode(
-            http.post(format!("{ORIGIN}/auth/login"))
+            http.post(format!("{}/auth/login", origin()))
                 .json(&json!({"account":account,"password":password})),
             false,
         )?;
@@ -182,7 +197,7 @@ impl Cloud {
         }
         Ok(self
             .http
-            .request(method.parse()?, format!("{ORIGIN}{path}"))
+            .request(method.parse()?, format!("{}{path}", origin()))
             .bearer_auth(&self.auth.token))
     }
     pub fn send(&self, req: RequestBuilder) -> Result<Value> {
@@ -224,7 +239,7 @@ pub mod integration {
         let request = json!({"account":name,"username":"Windows 联调","password":password,"email":format!("{name}@example.invalid")});
         decode(
             client()?
-                .post(format!("{ORIGIN}/auth/register"))
+                .post(format!("{}/auth/register", PRODUCTION))
                 .json(&request),
             false,
         )?;

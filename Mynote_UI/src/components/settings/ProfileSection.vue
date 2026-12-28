@@ -75,8 +75,8 @@ function collectValid(): { username: string; email: string; intro: string } | nu
     say('err', '请填写昵称')
     return null
   }
-  if (username.length > 32) {
-    say('err', '昵称最多 32 个字')
+  if (username.length > 50) {
+    say('err', '昵称最多 50 个字')
     return null
   }
   if (!email) {
@@ -87,8 +87,8 @@ function collectValid(): { username: string; email: string; intro: string } | nu
     say('err', '邮箱格式不太对')
     return null
   }
-  if (intro.length > 500) {
-    say('err', '简介最多 500 字')
+  if (intro.length > 255) {
+    say('err', '简介最多 255 字')
     return null
   }
   return { username, email, intro }
@@ -193,24 +193,23 @@ async function save() {
       <label class="field-row">
         <span class="field-row__label">账号</span>
         <input class="field field--disabled" :value="account" disabled title="账号注册后不可修改" />
-        <span class="field-row__hint muted">账号注册后不可修改。</span>
       </label>
 
       <label class="field-row">
         <span class="field-row__label">昵称</span>
-        <input v-model="form.username" class="field" maxlength="32" placeholder="想让大家怎么称呼你" />
-        <span class="field-row__hint muted">{{ form.username.trim().length }}/32</span>
+        <input v-model="form.username" class="field" maxlength="50" placeholder="想让大家怎么称呼你" />
+        <span class="field-row__hint muted">{{ form.username.trim().length }}/50</span>
       </label>
 
       <label class="field-row">
         <span class="field-row__label">邮箱</span>
-        <input v-model="form.email" class="field" maxlength="64" placeholder="用于找回密码。" />
+        <input v-model="form.email" class="field" maxlength="100" placeholder="用于找回密码。" />
       </label>
 
       <label class="field-row">
         <span class="field-row__label">简介</span>
-        <textarea v-model="form.intro" class="field" rows="3" maxlength="500" placeholder="简单介绍你自己"></textarea>
-        <span class="field-row__hint muted">{{ form.intro.trim().length }}/500</span>
+        <textarea v-model="form.intro" class="field" rows="3" maxlength="255" placeholder="简单介绍你自己"></textarea>
+        <span class="field-row__hint muted">{{ form.intro.trim().length }}/255</span>
       </label>
     </div>
 

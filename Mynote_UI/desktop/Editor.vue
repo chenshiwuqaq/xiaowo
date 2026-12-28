@@ -18,6 +18,7 @@ const props = defineProps<{
   locked: boolean
   online: boolean
   cloudId?: number
+  draftCompletion: boolean
   title: string
   noteType: number
   blocked: boolean
@@ -155,6 +156,7 @@ onBeforeUnmount(() => {
       v-if="instance && online"
       :editor="instance"
       :note-id="cloudId"
+      :draft-completion="draftCompletion"
       :note-type="noteType"
       :title="title"
       :configured="configured"

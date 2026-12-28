@@ -188,6 +188,7 @@ export interface Greeting {
 
 /** AI 助手 */
 export interface AiStatus {
+  draftCompletion?: boolean
   configured: boolean
   model?: string | null
   providerName?: string | null
