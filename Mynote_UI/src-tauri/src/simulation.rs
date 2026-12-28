@@ -53,7 +53,7 @@ pub fn change(c: &mut Connection, q: &Value) -> Result<Value> {
     Ok(json!({"content":f.content,"version":rev}))
 }
 
-fn count(text: &str) -> i64 {
+pub fn count(text: &str) -> i64 {
     static SKIP: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"(?s)\x60{3}.*?\x60{3}|!\[[^\]]*\]\([^)]+\)|\$\$.*?\$\$|\$[^$\n]{0,200}\$|\]\([^)]+\)",
@@ -172,7 +172,7 @@ pub fn consume(c: &mut Connection) -> Result<bool> {
     let tx = c.transaction()?;
     let Some((seq, uid, version, raw, server)) = tx
         .query_row(
-            "SELECT seq,uid,version,fields,server_id FROM inbox ORDER BY seq LIMIT 1",
+            "SELECT seq,uid,version,fields,server_id FROM inbox WHERE uid NOT IN (SELECT uid FROM outbox JOIN packets USING(op)) ORDER BY seq LIMIT 1",
             [],
             |r| {
                 Ok((

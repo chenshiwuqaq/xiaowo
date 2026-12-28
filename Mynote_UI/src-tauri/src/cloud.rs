@@ -24,7 +24,7 @@ pub fn status(c: &Connection, cloud: &Cloud) -> Result<Value> {
    let growth=parse(r.get(4)?)?;
    Ok(json!({"name":cloud.auth.name,"protocol":r.get::<_,i64>(0)?,"canPush":r.get::<_,bool>(1)?,
       "total":r.get::<_,i64>(2)?,"catalog":parse(r.get(3)?)?,"xp":growth["xp"].as_i64().unwrap_or(0),
-      "checkedIn":growth["checkedIn"],"level":growth["level"],"complete":r.get::<_,bool>(5)?,
+      "growth":growth,"checkedIn":growth["checkedIn"],"level":growth["level"],"complete":r.get::<_,bool>(5)?,
       "expired":r.get::<_,bool>(6)?,"downloaded":r.get::<_,i64>(7)?}))
  })?;
     info.as_object_mut()
@@ -52,8 +52,21 @@ pub fn run(c: &mut Connection, cloud: &Cloud, op: &str, q: &Value) -> Result<Val
     online(c)?;
     let result = (|| -> Result<Value> {
         match op {
-            "sync" => sync(c, cloud, q["full"] == true),
+            "sync" => sync(c, cloud, q["full"] == true, q["target"].as_i64()),
             "copy" => copy(c, cloud, q),
+            "catalogEdit" => edit_catalog(c, cloud, q),
+            "tools" => {
+                let tools = cloud.get("/ai/tools")?;
+                Ok(Value::Array(
+                    items(&tools)?
+                        .iter()
+                        .map(|tool| json!({"name":tool["name"],"id":tool["id"]}))
+                        .collect(),
+                ))
+            }
+            "historyPreview" | "restoreHistory" | "erase" => {
+                protocol::history_action(c, cloud, op, q)
+            }
             "assistant" => cloud.get("/ai/status"),
             "extensions" => {
                 let data = cloud.get("/extensions")?;
@@ -61,6 +74,26 @@ pub fn run(c: &mut Connection, cloud: &Cloud, op: &str, q: &Value) -> Result<Val
                   "name":item["manifest"]["name"],"description":item["manifest"]["description"],
                   "installed":item["installed"],"enabled":item["enabled"]
                 })).collect()))
+            }
+            "overview" => {
+                let data = cloud.get("/home/overview")?;
+                let stats = json!({"updated":now(),"todayWords":number(&data["todayWords"])?,
+                    "dailyGoal":number(&data["dailyGoal"])?,"weather":data["weather"],
+                    "trend":items(&data["trend"])?,"wordCalendar":items(&data["wordCalendar"])?});
+                c.execute(
+                    "INSERT OR REPLACE INTO home_cache VALUES(1,?)",
+                    [stats.to_string()],
+                )?;
+                Ok(stats)
+            }
+            "equip" => {
+                let g = cloud.send(
+                    cloud
+                        .request("PUT", "/user/growth/title")?
+                        .json(&json!({"rank":number(&q["rank"])?})),
+                )?;
+                c.execute("UPDATE cloud_state SET growth=?", [g.to_string()])?;
+                Ok(g)
             }
             "checkin" => {
                 let g = cloud.send(cloud.request("POST", "/user/growth/check-in")?)?;
@@ -72,7 +105,8 @@ pub fn run(c: &mut Connection, cloud: &Cloud, op: &str, q: &Value) -> Result<Val
                 let id = number(&n["serverId"])?;
                 cloud.get(&format!("/note/{id}/history"))
             }
-            "cache" => crate::assets::cache(c, cloud),
+            "settle" => protocol::retry_settlement(c, cloud),
+            "cache" => crate::assets::cache(c, cloud, q["id"].as_i64()),
             _ => Err("操作无效".into()),
         }
     })();
@@ -86,7 +120,37 @@ pub fn run(c: &mut Connection, cloud: &Cloud, op: &str, q: &Value) -> Result<Val
     result
 }
 
-fn sync(c: &mut Connection, cloud: &Cloud, full: bool) -> Result<Value> {
+fn edit_catalog(c: &Connection, api: &Cloud, q: &Value) -> Result<Value> {
+    protocol::verify_write(c, api)?;
+    let action = string(&q["action"])?;
+    let path = match string(&q["entity"])? {
+        "folder" => "/folder",
+        "tag" => "/tag",
+        "type" => "/user/note-types",
+        _ => return Err("未知分类".into()),
+    };
+    let id = || number(&q["id"]);
+    let (method, url) = match action {
+        "create" => ("POST", path.to_string()),
+        "update" => ("PUT", format!("{path}/{}", id()?)),
+        "delete" if path != "/user/note-types" => ("DELETE", format!("{path}/{}", id()?)),
+        "move" if path == "/folder" => ("PUT", "/folder/move".into()),
+        _ => return Err("不支持的整理操作".into()),
+    };
+    let request = api.request(method, &url)?;
+    let request = if method == "DELETE" {
+        request
+    } else if action == "move" {
+        request.json(&json!({"id":id()?,"parentId":number(&q["data"]["parentId"])?}))
+    } else {
+        request.json(&q["data"])
+    };
+    online(c)?;
+    api.send(request)?;
+    Ok(Value::Null)
+}
+
+fn sync(c: &mut Connection, cloud: &Cloud, full: bool, target: Option<i64>) -> Result<Value> {
     let profile = cloud.get("/user/profile")?;
     if number(&profile["id"])? != cloud.auth.user {
         return Err("登录身份不一致，已停止同步".into());
@@ -103,7 +167,7 @@ fn sync(c: &mut Connection, cloud: &Cloud, full: bool) -> Result<Value> {
         if number(&boot["userId"])? != cloud.auth.user || boot["protocol"] != 1 {
             return Err("账号或同步协议不匹配".into());
         }
-        protocol::sync(c, cloud, &boot)?;
+        protocol::sync(c, cloud, &boot, target)?;
     }
     match cloud.get("/user/growth") {
         Ok(g) => {
@@ -137,10 +201,24 @@ fn legacy(c: &mut Connection, cloud: &Cloud, profile: &Value, full: bool) -> Res
         .prepare("SELECT server_id FROM legacy_seen")?
         .query_map([], |r| r.get::<_, i64>(0))?
         .collect::<rusqlite::Result<Vec<_>>>()?
-        .iter()
-        .filter(|id| !present.contains(*id))
-        .count();
-    let catalog = json!({"folders":folders,"types":profile["noteTypes"],"missing":missing});
+        .into_iter()
+        .filter(|id| !present.contains(id))
+        .collect::<Vec<_>>();
+    let tx = c.transaction_with_behavior(Immediate)?;
+    tx.execute("DELETE FROM legacy_missing", [])?;
+    for id in &missing {
+        tx.execute("INSERT INTO legacy_missing VALUES(?)", [id])?;
+    }
+    tx.commit()?;
+    let missing = missing.len();
+    let tags = match cloud.get("/tag/list") {
+        Ok(tags) => tags,
+        Err(e) if e.to_string() == EXPIRED => return Err(e),
+        _ => c.query_row("SELECT catalog FROM cloud_state", [], |r| parse(r.get(0)?))?["tags"]
+            .clone(),
+    };
+    let catalog =
+        json!({"folders":folders,"types":profile["noteTypes"],"tags":tags,"missing":missing});
     c.execute(
         "UPDATE cloud_state SET protocol=0,writable=0,catalog=?,total=?,complete=0",
         params![catalog.to_string(), normal.len()],
@@ -216,6 +294,12 @@ fn copy(c: &mut Connection, cloud: &Cloud, q: &Value) -> Result<Value> {
         return Err("身份发生变化".into());
     }
     let tx = c.transaction_with_behavior(Immediate)?;
+    if !tx
+        .prepare("SELECT 1 FROM cloud_state WHERE protocol=0")?
+        .exists([])?
+    {
+        return Err("仅兼容模式支持另存云端副本".into());
+    }
     let n = store::get(&tx, id)?;
     if n["rev"] != q["rev"] || n["fields"]["deleted"] == true || !n["remote"].is_null() {
         return Err("请先确认当前稿件".into());

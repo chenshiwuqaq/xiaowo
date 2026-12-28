@@ -59,6 +59,109 @@ class SyncIntegrationTest {
             new Fields("实验",content,"0",1,List.of(),false,false),List.of());
     }
     Reply send(Push p){return sync.push(new Batch(device,List.of(p))).getData().get(0);}
+    @Test void discontinuousEvidenceDoesNotBlockNote() {
+        var p=create("合并后的稿件");
+        var day=GrowthService.today();
+        var request=new Push(p.opId(),uid,"CREATE","0","1",p.fields(),List.of(
+            new Edit(UUID.randomUUID(),day.minusDays(1),"edit","","离线写作"),
+            new Edit(UUID.randomUUID(),day,"edit","网页已变化",p.fields().content())));
+        var reply=send(request);
+        assertEquals("APPLIED",reply.status());
+        assertEquals("PENDING",reply.settlement());
+        assertEquals(0,growth.current().xp());
+    }
+    @Test void settlementReplayChecksOriginalOperationAndDoesNotChangeHistory() {
+        var first=send(create("原文"));
+        long key=Long.parseLong(first.serverId());
+        var day=GrowthService.today().minusDays(1);
+        tx.executeWithoutResult(t -> journal.lock(id).authorized=GrowthService.today());
+        var body="原文"+"字".repeat(40);
+        var request=new Push(UUID.randomUUID(),uid,"UPDATE","1","2",create(body).fields(),
+                List.of(new Edit(UUID.randomUUID(),day,"edit","原文",body)));
+        assertEquals("PENDING",send(request).settlement());
+        for (int i=0;i<3;i++) assertEquals("PENDING",send(request).settlement());
+        assertEquals(1,notes.history(key).size());
+        assertEquals(0,growth.current().xp());
+        var changed=new Push(request.opId(),uid,"UPDATE","1","2",create("替换").fields(),request.events());
+        assertThrows(BizException.class,()->sync.retrySettlement(changed));
+        // Simulate reconciliation of an incorrectly recorded authorization day.
+        tx.executeWithoutResult(t -> journal.lock(id).authorized=day);
+        for (int i=0;i<3;i++) assertEquals("CONFIRMED",sync.retrySettlement(request).getData().settlement());
+        assertEquals("CONFIRMED",send(request).settlement());
+        assertEquals(2,growth.current().xp());
+        assertEquals("2",notes.detail(key).getRevision());
+        assertEquals(1,notes.history(key).size());
+    }
+
+    @Autowired FolderService folders;
+    @Test void historyOwnershipAndVersionedErase() {
+        Long key=Long.valueOf(send(create("历史原稿")).serverId());
+        var update=new Push(UUID.randomUUID(),uid,"UPDATE","1","2",create("新稿").fields(),List.of());
+        assertEquals("APPLIED",send(update).status());
+        long historyId=notes.history(key).get(0).getId();
+        assertEquals("历史原稿",((Map<?,?>)sync.previewHistory(uid,historyId).getData()).get("content"));
+        assertThrows(BizException.class,()->sync.previewHistory(UUID.randomUUID(),historyId));
+        UserContext.set(id+12345);
+        assertThrows(BizException.class,()->sync.previewHistory(uid,historyId));
+        UserContext.set(id);
+        assertThrows(BizException.class,()->sync.restoreHistory(uid,historyId,1));
+        assertEquals("新稿",notes.detail(key).getContent());
+        sync.restoreHistory(uid,historyId,2);
+        assertEquals("历史原稿",notes.detail(key).getContent());
+        assertEquals(2,notes.history(key).size());
+        assertThrows(BizException.class,()->sync.erase(uid,3));
+        notes.delete(key,3L);
+        assertThrows(BizException.class,()->sync.erase(uid,3));
+        sync.erase(uid,4);
+        assertEquals("DELETED",((Map<?,?>)sync.get(uid).getData()).get("status"));
+    }
+    @Test void folderCycleAndUnfiling() {
+        var req=new org.example.mynote.dto.FolderSaveDTO();
+        req.setName("实验");
+        Long parent=folders.create(req).getId();
+        req.setName("薄荷");req.setParentId(parent);
+        Long child=folders.create(req).getId();
+        var move=new org.example.mynote.dto.FolderMoveDTO();
+        move.setId(parent);move.setParentId(child);
+        assertThrows(BizException.class,()->folders.move(move));
+        var f=new Fields("实验","记录",child.toString(),1,List.of(),false,false);
+        var result=send(new Push(UUID.randomUUID(),uid,"CREATE","0","1",f,List.of()));
+        assertEquals("APPLIED",result.status());
+        folders.delete(parent);
+        var n=(Snapshot)sync.get(uid).getData();
+        assertEquals("0",n.fields().folderId());
+        assertEquals("2",n.revision());
+    }
+    @Autowired AiService ai;
+    @Test void staleWebActionsAndDesktopMetadata() {
+        var initial=send(create("原文"));
+        Long key=Long.valueOf(initial.serverId());
+        var f=new Fields("实验","改写","0",2,List.of("薄荷"),true,false);
+        var update=new Push(UUID.randomUUID(),uid,"UPDATE","1","2",f,List.of());
+        assertEquals("APPLIED",send(update).status());
+        for (int i=0;i<3;i++) assertEquals("DUPLICATE",send(update).status());
+        var snapshot=(Snapshot)sync.get(uid).getData();
+        assertEquals(f,snapshot.fields());
+        var move=new org.example.mynote.dto.BatchMoveDTO();
+        move.setIds(List.of(key));move.setRevisions(Map.of(key,1L));move.setFolderId(0L);
+        assertThrows(BizException.class,()->notes.batchMove(move));
+        var trash=new org.example.mynote.dto.BatchIdsDTO();
+        trash.setIds(List.of(key));trash.setRevisions(Map.of(key,1L));
+        assertThrows(BizException.class,()->notes.batchTrash(trash));
+        var history=notes.history(key);
+        assertEquals(1,history.size());
+        assertThrows(BizException.class,()->notes.restoreHistory(history.get(0).getId(),1L));
+        var rewrite=new org.example.mynote.dto.AiApplyDTO();
+        rewrite.setNoteId(key);rewrite.setBaseRev(1L);rewrite.setOriginal("改写");rewrite.setRevised("旧");
+        assertThrows(BizException.class,()->ai.applyRewrite(id,rewrite));
+        assertEquals(snapshot,sync.get(uid).getData());
+        var deleted=new Fields("实验","改写","0",2,List.of("薄荷"),true,true);
+        var removed=send(new Push(UUID.randomUUID(),uid,"TRASH","2","3",deleted,List.of()));
+        assertEquals("APPLIED",removed.status());
+        assertEquals(deleted,((Snapshot)sync.get(uid).getData()).fields());
+        assertEquals("APPLIED",send(new Push(UUID.randomUUID(),uid,"RESTORE",removed.revision(),"4",f,List.of())).status());
+        assertEquals(f,((Snapshot)sync.get(uid).getData()).fields());
+    }
     @Test void receiptAndLateDays() {
         var mon=GrowthService.today().minusDays(2);
         growth.recordWriting(mon,980);

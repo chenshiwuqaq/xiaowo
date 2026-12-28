@@ -3,7 +3,7 @@ import { ref, onBeforeUnmount, onMounted } from 'vue'
 import { Channel, invoke } from '@tauri-apps/api/core'
 import type { DesktopRepository } from './repository'
 
-const props = defineProps<{ repo: DesktopRepository }>()
+const props = defineProps<{ repo: DesktopRepository; pluginsFirst?: boolean }>()
 const tab = ref('assistant'),
   issue = ref(''),
   question = ref(''),
@@ -54,7 +54,7 @@ function stop() {
   void props.repo.call('cancel').catch(() => {})
 }
 onBeforeUnmount(stop)
-onMounted(() => void load('assistant'))
+onMounted(() => void load(props.pluginsFirst ? 'extensions' : 'assistant'))
 </script>
 <template>
   <h2>在线工具</h2>
@@ -67,9 +67,7 @@ onMounted(() => void load('assistant'))
     <template v-if="ai?.configured">
       <p>
         向
-        {{
-          ai.model
-        }}
+        {{ ai.model }}
         单独提问。只发送下方问题，服务端会记录会话。调用可能计费，停止接收无法撤回已发送的请求。
       </p>
       <textarea v-model="question" rows="4" maxlength="2000" placeholder="输入问题，当前笔记不会自动发送" />

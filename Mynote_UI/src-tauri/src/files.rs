@@ -156,6 +156,20 @@ pub fn export(c: &Connection, q: &Value) -> Result<Value> {
     let mut docs: Vec<Fields> = vec![];
     if !q["draft"].is_null() {
         docs.push(serde_json::from_value(q["draft"].clone())?)
+    } else if let Some(selected) = q.get("selected") {
+        let rows = https::items(selected)?;
+        if rows.is_empty() || rows.len() > 50 {
+            return Err("请选择当前页的笔记".into());
+        }
+        let tx = c.unchecked_transaction()?;
+        for item in rows {
+            let note = store::get(&tx, https::number(&item["id"])?)?;
+            if note["uid"] != item["uid"] || note["rev"] != item["rev"] {
+                return Err("所选笔记已变化，请重新选择".into());
+            }
+            docs.push(serde_json::from_value(note["fields"].clone())?);
+        }
+        tx.commit()?;
     } else if let Some(id) = q["id"].as_i64() {
         docs.push(serde_json::from_value(
             store::get(c, id)?["fields"].clone(),

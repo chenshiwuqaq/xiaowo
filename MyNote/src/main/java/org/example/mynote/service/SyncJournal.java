@@ -50,7 +50,7 @@ public class SyncJournal {
     @Entity @Table(name="mn_sync_receipt")
     public static class Receipt {
         @EmbeddedId public Operation operation;
-        public String digest, noteUid;
+        public String digest, noteUid, settlement, baselineDigest;
         public long serverId, revision, seq;
     }
     @Embeddable

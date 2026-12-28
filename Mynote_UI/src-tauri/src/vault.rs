@@ -77,7 +77,7 @@ pub fn connect(path: &Path, key: &[u8]) -> Result<Connection> {
         return Err("SQLCipher 不可用".into());
     }
     let version: i64 = c.query_row("PRAGMA user_version", [], |r| r.get(0))?;
-    if version > 3 {
+    if version > 4 {
         return Err("本机库版本较高，请升级".into());
     }
     Ok(c)
@@ -183,6 +183,14 @@ pub fn open_workspace(dir: &Path, demo: bool) -> Result<Connection> {
         }
         let tx = c.transaction()?;
         tx.execute_batch(include_str!("cloud.sql"))?;
+        tx.commit()?;
+    }
+    if version < 4 {
+        if version == 3 {
+            backup(dir, &c)?;
+        }
+        let tx = c.transaction()?;
+        tx.execute_batch(include_str!("queue.sql"))?;
         tx.commit()?;
     }
     Ok(c)

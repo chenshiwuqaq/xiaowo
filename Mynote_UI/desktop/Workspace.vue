@@ -15,7 +15,12 @@ import {
   EditPen,
   Warning,
 } from '@element-plus/icons-vue'
+import { EDITOR_FONTS, editorFont } from '../src/utils/editorFonts'
 import {computed} from 'vue'
+import { kinds, noteLabel, serviceLabel } from './syncState'
+import Home from './Home.vue'
+import Catalog from './Catalog.vue'
+import { diffLines } from 'diff'
 import Online from './Online.vue'
 import {openRegistration} from './repository'
 import SignIn from './SignIn.vue'
@@ -23,6 +28,9 @@ import type {Folder} from './repository'
 import Editor from './Editor.vue'
 import { useWorkspace } from './useWorkspace'
 const {
+  homeNote, equip, catalogEdit, historyAction, historyPreview,
+  multi, selected, results, action, batchFolder, selectRow, selectPage, clearSelection, prepareBatch, runBatch,
+  composingMeta, kind, inventory, requestUpload, confirmUpload, missingImages, loadImages, settle,
   closePanel,
   cloud, syncing, networkError, history, verify, onlineAction,
   archives,
@@ -84,6 +92,9 @@ function flatten(nodes: Folder[], prefix=''): {id:string;name:string}[] {
 }
 const folders = computed(()=>[{id:'0',name:'未分类'},...(!cloud.value?[{id:'1',name:'研究手记'},{id:'2',name:'生活片段'}]:flatten(status.value?.catalog?.folders??[]))])
 const types = computed(()=>status.value?.catalog?.types?.items??['科研','生活','小说','随笔'].map((name,i)=>({id:i+1,name})))
+const historyDiff=computed(()=>historyPreview.value && note.value ?
+  diffLines(note.value.fields.content,historyPreview.value.content,{timeout:150,maxEditLength:3000}) : undefined)
+const clean=computed(()=>note.value && ['confirmed','downloaded'].includes(note.value.sync.kind))
 const accounts = ['', '小禾', '小满']
 const date = (v: number) =>
   new Date(v).toLocaleString('zh-CN', {
@@ -123,13 +134,19 @@ const date = (v: number) =>
   </section>
   <main
     v-else
-    :style="{ '--size': (status.prefs.size || 17) + 'px', '--face': status.prefs.font || 'Microsoft YaHei' }"
+    :style="{ '--size': (status.prefs.size || 17) + 'px', '--face': editorFont(status.prefs.font).stack }"
   >
     <aside>
       <header>
         <span class="brand"><Notebook />小窝笔记</span
         ><button title="本机与同步" @click="panel = 'settings'"><Setting /></button>
       </header>
+      <nav class="sections">
+        <button @click="flush().then(()=>panel='home').catch(report)">首页</button>
+        <button @click="scope='all';term=tag=folder=''">笔记</button>
+        <button v-if="cloud" :disabled="!status.online||syncing||status.expired" @click="panel='plugins'">插件</button>
+        <button @click="panel='settings'">设置</button>
+      </nav>
       <button class="primary wide" @click="create"><Plus />新建笔记</button>
       <label class="search"
         ><Search /><input v-model="term" placeholder="搜索本机笔记" type="search"
@@ -143,12 +160,17 @@ const date = (v: number) =>
           <Delete />
         </button>
       </nav>
+      <select v-if="scope==='pending'" class="queue-filter" v-model="kind" aria-label="待同步分类">
+        <option value="">全部待同步与待核对</option>
+        <option v-for="(label,code) in kinds" :key="code" v-show="!['confirmed','downloaded'].includes(code)" :value="code">{{ label }}</option>
+      </select>
       <div class="filters">
         <select v-model="folder">
           <option value="">所有目录</option>
           <option v-for="f in folders" :key="f.id" :value="f.id">{{ f.name }}</option>
         </select>
-        <input v-model="tag" placeholder="# 筛选标签" />
+        <input v-model="tag" list="tag-options" placeholder="# 筛选标签" />
+        <datalist id="tag-options"><option v-for="t in status.catalog?.tags" :key="t.id" :value="t.name" /></datalist>
       </div>
       <button
         v-if="status.conflicts"
@@ -160,19 +182,32 @@ const date = (v: number) =>
       >
         <Warning />有 {{ status.conflicts }} 篇需要处理
       </button>
+      <div class="batch-bar">
+        <button v-if="cloud&&!multi" :disabled="busy||syncing" @click="panel='catalog'">分类管理</button>
+        <button @click="multi=!multi; clearSelection()">{{ multi ? '退出多选' : '批量整理' }}</button>
+        <template v-if="multi">
+          <button @click="selectPage">全选本页</button>
+          <button @click="clearSelection">清空</button>
+          <small>已选 {{selected.length}} 篇 · 翻页或筛选即清空</small>
+          <button v-if="scope!=='trash'" :disabled="!selected.length||busy" @click="prepareBatch('move')">移动</button>
+          <button v-if="scope!=='trash'" :disabled="!selected.length||busy" @click="prepareBatch('trash')">回收</button>
+          <button :disabled="!selected.length||busy" @click="exportDocs('selected')">导出 ZIP</button>
+        </template>
+      </div>
       <div class="list">
         <button
           v-for="item in list"
           :key="item.id"
           class="card"
-          :class="{ chosen: note?.id === item.id }"
-          @click="open(item.id)"
+          :class="{ chosen: multi ? selected.some(n=>n.uid===item.uid) : note?.id === item.id }"
+          :aria-pressed="multi ? selected.some(n=>n.uid===item.uid) : undefined"
+          @click="multi ? selectRow(item) : open(item.id)"
         >
-          <strong>{{ item.title || '未命名笔记' }}</strong>
+          <strong><template v-if="multi">{{selected.some(n=>n.uid===item.uid)?'☑':'☐'}}　</template>{{ item.title || '未命名笔记' }}</strong>
           <span>{{ item.summary || '还没有正文' }}</span>
           <small
             >{{ date(item.modified) }} <b v-if="item.top">置顶</b>
-            {{ item.conflict ? '需处理' : item.pending ? '待同步' : '' }}</small
+            {{ noteLabel(item.sync,status,!!networkError) }}</small
           >
         </button>
         <p v-if="!list.length" class="muted">这里暂时没有笔记</p>
@@ -213,13 +248,28 @@ const date = (v: number) =>
         <template v-if="status.expired">登录已过期，本机可继续写作 <button @click="panel='reauth'">重新验证</button></template>
         <template v-else-if="networkError">{{ networkError }} <button @click="sync(true)">重试</button></template>
         <template v-else-if="syncing">正在核对笔记 · 已下载 {{status.downloaded}} / {{status.total}} 篇</template>
-        <template v-else-if="!status.writable">{{status.canPush?'自动上传已关闭 · 可在设置中开启':'兼容模式 · 修改只保存在本机，不会覆盖网页原文'}}
+        <template v-else-if="!status.writable">{{ serviceLabel(status) }}
           <button v-if="status.protocol===0&&note&&!note.remote&&!note.fields.deleted" :disabled="!status.online" @click="panel='copy'">另存云端副本</button>
         </template>
         <template v-else>已下载 {{status.downloaded}} 篇 · 双向同步已开放</template>
       </div>
       <template v-if="note">
-        <section class="heading">
+        <div class="cloudbar" v-if="note.sync.kind==='missing'">
+          清单中未找到原件，本机稿已保留。请先到网页核对。
+          <button @click="restoreCopy(note.fields)" :disabled="busy">另存为新笔记</button>
+          <button @click="exportDocs('images')">导出 ZIP</button>
+        </div>
+        <div class="cloudbar" v-else-if="scope==='pending' || note.sync.copies || ['invalid','asset','retry'].includes(note.sync.kind)">
+          <span>{{ kinds[note.sync.kind] }}{{note.sync.copies?' · 副本（版本→云端编号）'+note.sync.copies:''}}
+            {{ note.sync.kind==='invalid'?' · 请检查目录、类型和标签':note.sync.kind==='asset'?' · 图片校验或上传失败':'' }}</span>
+          <button v-if="cloud && status.writable && !note.remote" :disabled="syncing||!status.online||status.expired" @click="sync(false,note.id)">重试本篇</button>
+          <button @click="exportDocs('images')">导出本篇 ZIP</button>
+        </div>
+        <div v-if="missingImages.length" class="cloudbar" :title="missingImages.join('\n')">
+          {{missingImages.length}} 张图片未缓存或归属待核对，已保留引用
+          <button v-if="status.protocol===1" :disabled="busy||syncing||!status.online||status.expired" @click="loadImages">下载本篇图片</button>
+        </div>
+        <section class="heading" @compositionstart.capture="composingMeta=true" @compositionend.capture="composingMeta=false">
           <input
             class="title"
             v-model="note.fields.title"
@@ -235,7 +285,7 @@ const date = (v: number) =>
             <select v-model="note.fields.noteType" :disabled="locked" @change="edit">
               <option v-for="t in types" :value="t.id" :key="t.id">{{ t.name }}</option>
             </select>
-            <input v-model="tags" :disabled="locked" placeholder="标签，逗号分隔" @input="edit" />
+            <input v-model="tags" list="tag-options" :disabled="locked" placeholder="标签，逗号分隔" @input="edit" />
             <div class="spacer"></div>
             <button
               :disabled="locked"
@@ -267,6 +317,8 @@ const date = (v: number) =>
         />
         <footer>
           <span>本机版本 {{ note.rev }}　·　{{cloud ? status.protocol===0 ? (note.serverId?'已关联云端':'仅本机'):'云端版本 '+note.cloud:'模拟端版本 '+note.cloud}}</span>
+          <span v-if="note.fields.deleted">{{note.base?.deleted?'云端已回收':'仅本机回收'}}</span>
+          <button v-if="note.fields.deleted&&cloud&&status.writable&&clean" :disabled="syncing||busy||!status.online||status.expired" @click="historyAction('erase')">永久删除</button>
           <button v-if="cloud" :disabled="!note.serverId||!status.online||syncing||status.expired" @click="onlineAction('history')">云端历史</button>
           <button v-else :disabled="!note.serverId" @click="simulate"><EditPen />模拟网页修改</button>
           <button @click="flush().catch(report)">保存　Ctrl + S</button>
@@ -281,12 +333,33 @@ const date = (v: number) =>
     <div v-if="panel" class="overlay" @click.self="closePanel">
       <section class="modal" role="dialog">
         <button class="close" @click="closePanel">关闭</button>
-        <Online v-if="panel==='tools'" :repo="repo" />
+        <template v-if="panel==='batch'">
+          <h2>{{ action==='move'?'移动':'回收' }}本页选中的 {{ selected.length }} 篇笔记</h2>
+          <select v-if="action==='move'" v-model="batchFolder" aria-label="目标目录">
+            <option v-for="f in folders" :key="f.id" :value="f.id">{{f.name}}</option>
+          </select>
+          <p v-for="row in selected" :key="row.uid">{{row.title||'未命名笔记'}} · #{{row.id}}</p>
+          <button @click="closePanel">取消</button>
+          <button class="primary" :disabled="busy||!selected.length" @click="runBatch()">确认{{ action==='move'?'移动':'回收' }}</button>
+        </template>
+        <template v-if="panel==='results'">
+          <h2>本机整理结果</h2>
+          <p>完成 {{ results.filter(r=>!r.error).length }} / {{results.length}} 篇</p>
+          <p v-for="r in results" :key="r.uid">
+            {{r.title||'未命名笔记'}} · #{{r.id}} · {{r.error||'已完成'}}
+            <button v-if="r.error" :disabled="busy" @click="runBatch(r)">单篇重试</button>
+          </p>
+        </template>
+        <Catalog v-if="panel==='catalog'" :repo="repo" :status="status" :busy="busy" @error="report" @apply="catalogEdit" @filter="scope='all'; folder=term=panel=''; tag=$event" />
+        <Home v-if="panel==='home'" :repo="repo" :status="status" :busy="busy||syncing" @open="homeNote" @equip="equip" @checkin="onlineAction('checkin')" />
+        <Online v-if="panel==='tools'||panel==='plugins'" :repo="repo" :plugins-first="panel==='plugins'" />
         <template v-if="panel === 'settings'">
           <h2>本机与同步</h2>
           <template v-if="cloud">
-            <p>{{status.name}} · HTTPS · 47.121.202.205<br />{{status.writable?'已启用双向同步。':status.canPush?'当前只下载云端笔记。':'服务端暂未开放版本写入。本机待同步稿请保留或导出，另存副本不会清除队列。'}}</p>
-            <label v-if="status.canPush"><input type="checkbox" :disabled="syncing||busy" v-model="status.prefs.upload" @change="preference" /> 允许自动上传本账号的所有待同步更改（含旧稿和移入回收站的操作）</label>
+            <p>{{status.name}} · HTTPS · 47.121.202.205<br />{{ serviceLabel(status) }}</p>
+            <button v-if="status.prefs.upload" :disabled="busy||syncing" @click="requestUpload(false)">关闭本账号自动上传</button>
+            <button v-else-if="status.canPush" :disabled="busy||syncing||!status.online||status.expired||!status.complete" @click="requestUpload(true)">核对旧稿并开启上传</button>
+            <button v-if="status.held" :disabled="!status.writable||busy||syncing||!status.online||status.expired" @click="settle">重新核算 {{ status.held }} 份已提交稿件</button>
             <p v-if="status.catalog?.missing">云端清单中有 {{ status.catalog.missing }} 篇旧笔记已找不到。本机保留了这些笔记，请在网页核对。</p>
             <button :disabled="!status.online||status.checkedIn||syncing||status.expired" @click="onlineAction('checkin')">{{status.checkedIn?'今日已签到':'在线签到'}}</button>
             <button @click="panel='reauth'">重新验证</button>
@@ -317,9 +390,7 @@ const date = (v: number) =>
           <label><input type="checkbox" v-model="status.prefs.dark" @change="preference" /> 深色模式</label>
           <select v-model="status.prefs.font" @change="preference">
             <option :value="undefined">默认字体</option>
-            <option>SimSun</option>
-            <option>Ma Shan Zheng</option>
-            <option>ZCOOL XiaoWei</option>
+            <option v-for="font in EDITOR_FONTS" :key="font.key" :value="font.key" :style="{fontFamily:font.stack}">{{font.name}}</option>
           </select>
           <label
             >字号
@@ -339,6 +410,17 @@ const date = (v: number) =>
           <button @click="utility('reindex')">重建索引</button
           ><button @click="utility('recoveries')">合并前的原稿</button>
         </template>
+        <template v-if="panel==='inventory'">
+          <h2>核对本账号的旧稿</h2>
+          <p>开启后会自动提交旧稿和后续更改，包括移入回收站。已有的副本独立保留，待核对的原件不会自动重建。可先取消并导出待同步 ZIP。</p>
+          <p v-if="!inventory.length">没有旧稿或副本记录。</p>
+          <p v-for="item in inventory" :key="item.uid">
+            {{item.title||'未命名笔记'}} · 本机 #{{item.id}} · 版本 {{item.rev}} · {{kinds[item.kind]}}
+            <br v-if="item.copies" /><small v-if="item.copies">副本（版本→云端编号）{{item.copies}}</small>
+          </p>
+          <button @click="closePanel">取消</button>
+          <button :disabled="busy||syncing" class="primary" @click="confirmUpload">已核对，允许自动上传</button>
+        </template>
         <template v-if="panel==='reauth'"><h2>验证当前账号</h2>
           <p>请使用原账号登录以恢复同步。切换账号请先退出。</p>
           <SignIn verify :busy="busy" @submit="verify" />
@@ -352,7 +434,20 @@ const date = (v: number) =>
         <template v-if="panel==='history'">
           <h2>云端历史</h2>
           <p v-if="!history.length">暂无历史快照</p>
-          <p v-for="(h,i) in history" :key="i">{{h.createTime}} · {{h.title}} · {{h.wordCount}} 字 · {{h.source}}</p>
+          <p v-if="status.protocol!==1">当前服务只提供历史清单。</p>
+          <p v-for="h in history" :key="h.id">{{h.createTime}} · {{h.title}} · {{h.wordCount}} 字 · {{h.source}}
+            <button v-if="status.protocol===1" :disabled="busy" @click="historyAction('historyPreview',h.id)">查看</button>
+          </p>
+          <section v-if="historyPreview&&note">
+            <h3>{{historyPreview.title}}</h3>
+            <details open><summary>历史正文</summary><pre>{{historyPreview.content}}</pre></details>
+            <details><summary>对照当前稿（− 当前　＋ 历史）</summary>
+              <pre v-if="historyDiff"><span v-for="(part,i) in historyDiff" :key="i" :class="{added:part.added,removed:part.removed}">{{(part.added?'＋ ':part.removed?'− ':'')+part.value}}</span></pre>
+              <pre v-else>{{note.fields.content}}</pre>
+            </details>
+            <button :disabled="busy" @click="restoreCopy({...note.fields,title:historyPreview.title,content:historyPreview.content})">另存为新笔记</button>
+            <button :disabled="busy||!clean||!status.writable||note.fields.deleted" @click="historyAction('restoreHistory',historyPreview.id)">恢复此版本</button>
+          </section>
         </template>
         <template v-if="panel === 'export'">
           <h2>导出笔记</h2>

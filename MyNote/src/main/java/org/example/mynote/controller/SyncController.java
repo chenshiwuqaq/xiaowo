@@ -28,6 +28,7 @@ public class SyncController {
     private final SyncJournal journal;
     private final NoteService notes;
     private final NoteDAO rows;
+    private final NoteHistoryDAO history;
     private final EntityManager em;
     private final FolderService folders;
     private final NoteTypeService types;
@@ -48,7 +49,34 @@ public class SyncController {
                        @NotNull @jakarta.validation.Valid Fields fields, @Size(max=366) List<Edit> events) {}
     public record Batch(UUID deviceId, List<Push> operations) {}
     public record Snapshot(String noteUid, String serverId, String revision, Fields fields) {}
-    public record Reply(UUID opId, String status, String serverId, String revision, String seq) {}
+    public record Reply(UUID opId, String status, String serverId, String revision, String seq, String settlement) {
+        Reply(UUID opId, String status, String serverId, String revision, String seq) {
+            this(opId,status,serverId,revision,seq,null);
+        }
+    }
+
+    private String digest(Object value) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(encode(value))); }
+        catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    // Only a previously committed, identical operation can be reconsidered.
+    // This endpoint never calls create, update or history snapshotting.
+    @PostMapping("/settle")
+    @Transactional
+    public Result<Reply> retrySettlement(@RequestBody Push item) {
+        long user=UserContext.require();
+        State state=journal.lock(user);
+        if (!state.strictMode || state.authorized==null || item.opId==null)
+            throw new BizException(ResultCode.PARAM_ERROR);
+        Receipt receipt=em.find(Receipt.class,new Operation(user,item.opId.toString()));
+        if (receipt==null || !receipt.digest.equals(digest(item))) throw new BizException(ResultCode.NOT_FOUND);
+        if ("PENDING".equals(receipt.settlement)) {
+            NoteDO n=rows.findFirstByNoteUidAndUserId(receipt.noteUid,user);
+            if (n!=null) receipt.settlement=settle(state,n,receipt.baselineDigest,item);
+        }
+        return Result.ok(new Reply(item.opId,"DUPLICATE",""+receipt.serverId,""+receipt.revision,""+receipt.seq,receipt.settlement));
+    }
 
     private Snapshot snapshot(NoteDO n) {
         var d = notes.detail(n.getId());
@@ -126,6 +154,47 @@ public class SyncController {
         throw new BizException(ResultCode.NOT_FOUND);
     }
 
+    private NoteHistoryDO historyRow(UUID uid, long historyId) {
+        long user=UserContext.require();
+        var note=rows.findFirstByNoteUidAndUserId(uid.toString(),user);
+        var row=history.findFirstByIdAndUserId(historyId,user);
+        if (note==null || row==null || !note.getId().equals(row.getNoteId()))
+            throw new BizException(ResultCode.NOT_FOUND);
+        return row;
+    }
+
+    @GetMapping("/notes/{uid}/history/{id}")
+    @Transactional(readOnly=true)
+    public Result<?> previewHistory(@PathVariable("uid") UUID uid, @PathVariable("id") long id) {
+        var row=historyRow(uid,id);
+        return Result.ok(Map.of("title",Objects.toString(row.getTitle(),""),
+                "content",Objects.toString(row.getContent(),"")));
+    }
+
+    @PutMapping("/notes/{uid}/history/{id}")
+    @Transactional
+    public Result<Void> restoreHistory(@PathVariable("uid") UUID uid, @PathVariable("id") long id,
+                                       @RequestParam("baseRev") long baseRev) {
+        long user=UserContext.require();
+        if (!journal.lock(user).strictMode) throw new BizException("未开放同步写入");
+        var row=historyRow(uid,id);
+        if (Boolean.TRUE.equals(journal.check(user,row.getNoteId(),baseRev).getDeleted()))
+            throw new BizException("请先还原回收站笔记");
+        notes.restoreHistory(id,baseRev);
+        return Result.ok();
+    }
+
+    @DeleteMapping("/notes/{uid}")
+    @Transactional
+    public Result<Void> erase(@PathVariable("uid") UUID uid, @RequestParam("baseRev") long baseRev) {
+        long user=UserContext.require();
+        if (!journal.lock(user).strictMode) throw new BizException("未开放同步写入");
+        var n=rows.findFirstByNoteUidAndUserId(uid.toString(),user);
+        if (n==null) throw new BizException(ResultCode.NOT_FOUND);
+        notes.permanent(n.getId(),baseRev);
+        return Result.ok();
+    }
+
     private byte[] encode(Object value) {
         try { return json.writeValueAsBytes(value); }
         catch (Exception e) { throw new IllegalArgumentException("无法编码"); }
@@ -154,13 +223,11 @@ public class SyncController {
         State state=journal.lock(user);
         if (!state.strictMode || state.authorized==null) throw new BizException("未开放同步写入");
         var key=new Operation(user,item.opId.toString());
-        String hash;
-        try { hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(encode(item))); }
-        catch (java.security.NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+        String hash=digest(item);
         Receipt seen=em.find(Receipt.class,key);
         if (seen!=null) {
             if (!seen.digest.equals(hash)) throw new BizException("操作标识重复使用");
-            return new Reply(item.opId,"DUPLICATE",""+seen.serverId,""+seen.revision,""+seen.seq);
+            return new Reply(item.opId,"DUPLICATE",""+seen.serverId,""+seen.revision,""+seen.seq,seen.settlement);
         }
         String uid=item.noteUid.toString();
         NoteDO n=rows.findFirstByNoteUidAndUserId(uid,user);
@@ -191,28 +258,31 @@ public class SyncController {
         }
         n.setTop(f.top);
         if (f.deleted) notes.delete(n.getId(),n.getRevision());
-        settle(state,n,previous,item);
         var receipt=new Receipt();
+        receipt.baselineDigest=digest(previous);
+        receipt.settlement=settle(state,n,receipt.baselineDigest,item);
         receipt.operation=key; receipt.digest=hash; receipt.noteUid=uid;
         receipt.serverId=n.getId(); receipt.revision=n.getRevision(); receipt.seq=state.seq;
         em.find(Change.class,new Position(user,state.seq)).opId=key.opId;
         em.persist(receipt);
-        return new Reply(item.opId,"APPLIED",""+n.getId(),""+n.getRevision(),""+state.seq);
+        return new Reply(item.opId,"APPLIED",""+n.getId(),""+n.getRevision(),""+state.seq,receipt.settlement);
     }
 
-    private void settle(State state, NoteDO n, String previous, Push p) {
-        if (p.events==null || p.events.isEmpty()) return;
+    private String settle(State state, NoteDO n, String baselineDigest, Push p) {
+        if (p.events==null || p.events.isEmpty()) return "CONFIRMED";
+        String previous=p.events.get(0)==null?null:p.events.get(0).before;
+        if (previous==null || !digest(previous).equals(baselineDigest)) return "PENDING";
         LocalDate day=state.authorized;
         String text=previous;
         Set<UUID> ids=new HashSet<>();
         for (Edit e:p.events) {
             if (e==null || e.eventId==null || !ids.add(e.eventId) || e.day==null || e.day.isBefore(day)
                     || e.day.isAfter(GrowthService.today()) || !text.equals(e.before) || e.after==null
-                    || em.find(Event.class,new EventKey(state.userId,e.eventId.toString()))!=null) return;
+                    || em.find(Event.class,new EventKey(state.userId,e.eventId.toString()))!=null) return "PENDING";
             text=e.after;
             day=e.day;
         }
-        if (!text.equals(p.fields.content)) return;
+        if (!text.equals(p.fields.content)) return "PENDING";
         int remaining=Math.max(0,WordCountUtil.count(text)-WordCountUtil.count(previous));
         for (Edit e:p.events) {
             int delta=Math.min(remaining,Math.max(0,WordCountUtil.count(e.after)-WordCountUtil.count(e.before)));
@@ -230,5 +300,6 @@ public class SyncController {
                 logs.save(log);
             }
         }
+        return "CONFIRMED";
     }
 }

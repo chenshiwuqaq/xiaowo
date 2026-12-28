@@ -4,6 +4,7 @@ import {
   connect,
   compare,
   type Note,
+  type CatalogChange,
   type Brief,
   type Status,
   type DesktopRepository,
@@ -11,6 +12,8 @@ import {
   type Credentials,
 } from './repository'
 import type { Choice, Dispute, Fields } from '../src/sync/merge'
+import { organize, onPage, type Selected, type BatchResult } from './batch'
+import { noteLabel, type ReviewItem } from './syncState'
 import type Editor from './Editor.vue'
 
 export function useWorkspace() {
@@ -19,14 +22,78 @@ export function useWorkspace() {
   const cloud = computed(() => repo.value?.account === 3)
   const syncing = ref(false)
   const networkError = ref('')
-  const history = ref<{ title: string; wordCount: number; source: string; createTime: string }[]>([])
+  const historyPreview = ref<{ id: number; title: string; content: string }>()
+  const history = ref<{ id: number; title: string; wordCount: number; source: string; createTime: string }[]>(
+    [],
+  )
   let retry = 0
   let syncingRepo: DesktopRepository | null = null
   const note = ref<Note>()
   const editor = ref<InstanceType<typeof Editor>>()
+  const composingMeta = ref(false)
+  const inputPending = () => composingMeta.value || editor.value?.composingNow()
   const key = ref(0)
   const list = ref<Brief[]>([])
+  const multi = ref(false)
+  const selected = ref<Selected[]>([])
+  const results = ref<BatchResult[]>([])
+  const action = ref<'move' | 'trash'>('move')
+  const batchFolder = ref('0')
   const offset = ref(0)
+  function clearSelection() {
+    selected.value = []
+    results.value = []
+  }
+  function selectPage() {
+    selected.value = list.value.slice()
+  }
+  function selectRow(row: Brief) {
+    const rest = selected.value.filter((n) => n.uid !== row.uid)
+    selected.value = rest.length === selected.value.length ? [...rest, row] : rest
+  }
+  function prepareBatch(op: 'move' | 'trash') {
+    return act(async () => {
+      await search()
+      if (!selected.value.length) throw Error('选择已变化，请重新勾选')
+      action.value = op
+      batchFolder.value = '0'
+      panel.value = 'batch'
+    })
+  }
+  function runBatch(retryItem?: BatchResult) {
+    return act(async () => {
+      const operation = action.value
+      let rows = selected.value.slice()
+      if (retryItem) {
+        const latest = await repo.value!.get(retryItem.id)
+        if (latest.uid !== retryItem.uid || latest.remote || latest.fields.deleted)
+          throw Error('请先查看笔记并处理冲突')
+        if (
+          latest.rev !== retryItem.rev &&
+          !window.confirm(
+            '笔记已变化。确定对「' +
+              latest.fields.title +
+              '」最新版本执行' +
+              (operation === 'trash' ? '回收' : '移动') +
+              '吗？',
+          )
+        )
+          return
+        rows = [{ id: latest.id, uid: latest.uid, rev: latest.rev, title: latest.fields.title }]
+      }
+      if (!rows.length) throw Error('请选择当前页的笔记')
+      const done = await organize(rows, (item) =>
+        call<void>('organize', { ...item, action: operation, folder: batchFolder.value }),
+      )
+      results.value = retryItem
+        ? results.value.map((item) => (item.uid === retryItem.uid ? done[0]! : item))
+        : done
+      selected.value = []
+      panel.value = 'results'
+      await update()
+      planSync()
+    })
+  }
   const more = ref(false)
   const term = ref(''),
     scope = ref('all'),
@@ -63,7 +130,14 @@ export function useWorkspace() {
     const n = note.value
     if (!n?.remote || !preview.value || panel.value !== 'conflict') return
     const api = repo.value!
-    const data = { id: n.id, rev: n.rev, version: n.version, choices: [...choices.value], draft: n.draft }
+    const data = {
+      id: n.id,
+      uid: n.uid,
+      rev: n.rev,
+      version: n.version,
+      choices: [...choices.value],
+      draft: n.draft,
+    }
     draftWrite = draftWrite.catch(() => undefined).then(() => api.call('resolve', data))
     await draftWrite
   }
@@ -90,31 +164,64 @@ export function useWorkspace() {
     toast = 0
   let pending: Promise<void> | undefined
   const locked = computed(() => !!note.value?.remote || !!note.value?.fields.deleted || busy.value)
-  const state = computed(() =>
-    syncing.value && !dirty.value
-      ? '同步中…'
-      : status.value?.expired && !dirty.value
-        ? '请重新验证'
-        : networkError.value && !dirty.value
-          ? '重试连接'
-          : error.value
-            ? '操作失败'
-            : saving.value
-              ? '保存中…'
-              : dirty.value
-                ? '尚未保存'
-                : status.value?.conflicts
-                  ? '有冲突待处理'
-                  : status.value?.pending
-                    ? '已存本机 · ' + status.value.pending + ' 篇待同步'
-                    : status.value?.online && !status.value.inbox && status.value.last
-                      ? cloud.value
-                        ? status.value.writable
-                          ? '已同步'
-                          : '已下载'
-                        : '已同步至模拟端'
-                      : '已存本机',
-  )
+  const kind = ref('')
+  const inventory = ref<ReviewItem[]>([])
+  const missingImages = ref<string[]>([])
+  const state = computed(() => {
+    if (saving.value) return '保存中…'
+    if (dirty.value) return error.value ? '保存失败 · 请另存草稿' : '尚未保存'
+    if (syncing.value) return '正在核对…'
+    if (!note.value || !status.value) return '立即同步'
+    return noteLabel(note.value.sync, status.value, !!networkError.value)
+  })
+  function requestUpload(enabled: boolean) {
+    return act(async () => {
+      if (enabled) {
+        inventory.value = await call('inventory')
+        panel.value = 'inventory'
+      } else {
+        await call('upload', { enabled: false })
+        await refresh()
+      }
+    })
+  }
+  function confirmUpload() {
+    return act(async () => {
+      await call('upload', { enabled: true, reviewed: inventory.value })
+      panel.value = ''
+      await refresh()
+      message('已允许本账号自动上传')
+    }).then(() => {
+      if (!error.value && !panel.value) void background()
+    })
+  }
+  async function checkImages() {
+    const n = note.value
+    const api = repo.value
+    if (!n || !api || !cloud.value || !n.fields.content.includes('/upload/image/')) {
+      missingImages.value = []
+      return
+    }
+    const rev = n.rev
+    const urls = await api.call<string[]>('missingImages', { id: n.id })
+    if (api === repo.value && note.value === n && n.rev === rev) missingImages.value = urls
+  }
+  function loadImages() {
+    return act(async () => {
+      await call('cache', { id: note.value!.id })
+      await checkImages()
+      if (missingImages.value.length) message('部分图片未获授权或已缺失，原文引用已保留')
+      key.value++
+      await refresh()
+    })
+  }
+  function settle() {
+    return act(async () => {
+      const count = await call<number>('settle')
+      message('已确认 ' + count + ' 次核算，其余证据继续保留')
+      await refresh()
+    })
+  }
   function report(e: unknown) {
     error.value = String(e instanceof Error ? e.message : e)
   }
@@ -136,20 +243,32 @@ export function useWorkspace() {
     const current = repo.value
     if (!current) return
     const seq = ++query
-    const rows = await current.list(term.value, scope.value, folder.value, tag.value, offset.value)
+    const rows = await current.list(
+      term.value,
+      scope.value,
+      folder.value,
+      tag.value,
+      offset.value,
+      scope.value === 'pending' ? kind.value : '',
+    )
     if (seq !== query || repo.value !== current) return
     list.value = rows.slice(0, 50)
+    selected.value = onPage(list.value, selected.value)
     more.value = rows.length > 50
   }
   let searchTimer = 0
-  watch([term, scope, folder, tag], () => {
+  watch([term, scope, folder, tag, kind], () => {
     query++
+    clearSelection()
+    list.value = []
     offset.value = 0
     clearTimeout(searchTimer)
     searchTimer = window.setTimeout(() => void search().catch(report), 120)
   })
   function useNote(next?: Note) {
     note.value = next
+    missingImages.value = []
+    void checkImages().catch(report)
     tags.value = next?.fields.tagNames.join('，') ?? ''
     dirty.value = false
     key.value++
@@ -166,7 +285,9 @@ export function useWorkspace() {
     change++
     clearTimeout(syncTimer)
     clearTimeout(idle)
-    idle = window.setTimeout(() => void flush().catch(report), 300)
+    idle = window.setTimeout(() => {
+      if (!inputPending()) void flush().catch(report)
+    }, 300)
     if (!maxDelay) maxDelay = window.setTimeout(() => void flush().catch(report), 2000)
   }
   function snapshot(n: Note) {
@@ -188,6 +309,7 @@ export function useWorkspace() {
     clearTimeout(maxDelay)
     maxDelay = 0
     while (pending) await pending
+    if (composingMeta.value) throw Error('请完成输入法选词后再保存')
     const n = note.value
     if (!n || n.remote || n.fields.deleted) return
     const fields = snapshot(n)
@@ -198,12 +320,16 @@ export function useWorkspace() {
     const write = async () => {
       const updated = await repo.value!.save({ ...n, fields })
       if (n !== note.value) return
+      n.uid = updated.uid
       n.rev = updated.rev
+      n.sync = updated.sync
       n.fields.content = fields.content
       n.fields.tagNames = fields.tagNames
       editor.value?.acknowledge(fields.content)
+      n.fields.content = updated.fields.content
+      void checkImages().catch(report)
       dirty.value = version !== change
-      if (updated.remote && !dirty.value && !editor.value?.composingNow()) useNote(updated)
+      if (updated.remote && !dirty.value && !inputPending()) useNote(updated)
       else {
         n.cloud = updated.cloud
         n.base = updated.base
@@ -239,13 +365,20 @@ export function useWorkspace() {
   async function update() {
     await Promise.all([refresh(), search()])
     const n = note.value
-    if (n && !dirty.value && !saving.value && !editor.value?.composingNow()) {
+    if (n && !dirty.value && !saving.value && !inputPending()) {
       const revision = change
       const next = await repo.value!.get(n.id)
-      if (n !== note.value || revision !== change || dirty.value || editor.value?.composingNow()) return
-      if (n.uid !== next.uid || n.rev !== next.rev || !!n.remote !== !!next.remote) useNote(next)
+      if (n !== note.value || revision !== change || dirty.value || inputPending()) return
+      if (n.uid !== next.uid && (!n.serverId || n.serverId !== next.serverId)) {
+        useNote()
+        message('原件已删除，请在设置中查看可恢复的原稿')
+        return
+      }
+      if (n.rev !== next.rev || !!n.remote !== !!next.remote) useNote(next)
       else
         Object.assign(n, {
+          uid: next.uid,
+          sync: next.sync,
           base: next.base,
           cloud: next.cloud,
           serverId: next.serverId,
@@ -261,7 +394,7 @@ export function useWorkspace() {
     if (status.value?.prefs.download && status.value.protocol !== 0) await call('cache')
     await update()
   }
-  async function background(full = false) {
+  async function background(full = false, target?: number) {
     const api = repo.value
     if (!api || !status.value?.online || status.value.expired || syncingRepo === api) return
     syncingRepo = api
@@ -277,13 +410,17 @@ export function useWorkspace() {
           api === repo.value &&
           (!note.value ||
             note.value.id !== id ||
-            (!dirty.value && !saving.value && !panel.value && !editor.value?.composingNow())),
+            (!dirty.value && !saving.value && !panel.value && !inputPending())),
+        target,
       )
       if (api !== repo.value) return
       await refresh()
       if (!status.value.catalog?.types?.items.some((t) => t.id === category.value))
         category.value = status.value.catalog?.types?.defaultId ?? 1
-      if (status.value.prefs.download && status.value.protocol === 1) await api.call('cache')
+      if (status.value.prefs.download && status.value.protocol === 1) {
+        await api.call('cache')
+        if (api === repo.value) await checkImages()
+      }
       retry = 0
     } catch (e) {
       if (api !== repo.value || !status.value?.online) return
@@ -314,7 +451,7 @@ export function useWorkspace() {
       }
     }
   }
-  async function sync(full = false) {
+  async function sync(full = false, target?: number) {
     if (!repo.value || !status.value?.online || panel.value || busy.value) return
     if (cloud.value) {
       if (status.value.expired) {
@@ -323,7 +460,7 @@ export function useWorkspace() {
       }
       try {
         await flush()
-        await background(full)
+        await background(full, target)
       } catch (e) {
         report(e)
       }
@@ -362,6 +499,49 @@ export function useWorkspace() {
       if (!error.value) void background()
     })
   }
+  function catalogEdit(change: CatalogChange) {
+    return act(async () => {
+      await call('catalogEdit', change)
+      panel.value = ''
+      resetFilters()
+      message('云端已保存，正在更新本机清单')
+    }).then(() => {
+      if (!panel.value && !error.value) void background(true)
+    })
+  }
+  function historyAction(op: 'historyPreview' | 'restoreHistory' | 'erase', historyId?: number) {
+    return act(async () => {
+      const n = note.value!
+      const request = { id: n.id, uid: n.uid, cloud: n.cloud, rev: n.rev, historyId }
+      if (op === 'historyPreview') {
+        const result = await call<{ title: string; content: string }>(op, request)
+        historyPreview.value = { ...result, id: historyId! }
+        return
+      }
+      if (
+        !window.confirm(
+          op === 'erase'
+            ? '永久删除这篇云端笔记及历史？此操作无法撤销。'
+            : '将云端标题和正文恢复到所选版本？恢复前会备份当前稿。',
+        )
+      )
+        return
+      await call(op, request)
+      if (op === 'erase') useNote()
+      historyPreview.value = undefined
+      history.value = []
+      panel.value = ''
+      await update()
+      message(op === 'erase' ? '已永久删除' : '已恢复历史版本')
+    })
+  }
+  function equip(rank: number) {
+    return act(async () => {
+      await call('equip', { rank })
+      await refresh()
+      message('已更新佩戴头衔')
+    })
+  }
   function onlineAction(op: 'copy' | 'history' | 'checkin') {
     return act(async () => {
       if (!status.value?.online || status.value.expired) throw Error('请先恢复连接并验证账号')
@@ -370,11 +550,15 @@ export function useWorkspace() {
       const q = { id: n?.id, rev: n?.rev }
       try {
         if (op === 'history') {
+          historyPreview.value = undefined
           history.value = await call('history', q)
           panel.value = 'history'
         } else if (op === 'checkin') {
-          await call('checkin')
-          message('签到成功')
+          const before = status.value.xp
+          const growth = await call<{ xp: number; streak: number }>('checkin')
+          message(
+            '已签到 · 连续 ' + growth.streak + ' 天 · 本次增加 ' + Math.max(0, growth.xp - before) + ' XP',
+          )
         } else {
           await call('copy', q)
           panel.value = ''
@@ -413,7 +597,14 @@ export function useWorkspace() {
       syncing.value = false
       retry = 0
       networkError.value = ''
+      historyPreview.value = undefined
       history.value = []
+      clearSelection()
+      multi.value = false
+      batchFolder.value = '0'
+      kind.value = ''
+      inventory.value = []
+      missingImages.value = []
       destination.value = '0'
       category.value = 1
       status.value = undefined
@@ -430,6 +621,14 @@ export function useWorkspace() {
       preview.value = undefined
       remote.value = { version: 0, content: '' }
       document.documentElement.dataset.theme = 'light'
+    })
+  }
+  function homeNote(item: { id: number; uid: string }) {
+    return act(async () => {
+      const next = await repo.value!.get(item.id)
+      if (next.uid !== item.uid) throw Error('笔记已变更，请重新打开首页')
+      panel.value = ''
+      useNote(next)
     })
   }
   function open(id: number) {
@@ -508,10 +707,12 @@ export function useWorkspace() {
     return act(async () => {
       const n = note.value
       const result = await call<number | null>('export', {
+        selected:
+          mode === 'selected' ? selected.value.map(({ id, uid, rev }) => ({ id, uid, rev })) : undefined,
         draft: mode === 'draft' && n ? snapshot(n) : undefined,
         id: ['md', 'txt', 'images'].includes(mode) ? n?.id : undefined,
         txt: mode === 'txt',
-        images: ['images', 'pending', 'all', 'draft'].includes(mode),
+        images: ['images', 'pending', 'all', 'draft', 'selected'].includes(mode),
         pending: mode === 'pending',
       })
       if (result !== null) {
@@ -591,15 +792,17 @@ export function useWorkspace() {
         return
       }
       await call(op, { clear: true })
+      if (op === 'cache') await checkImages()
       await refresh()
       message('操作完成')
     })
   }
   function restoreCopy(fields: Fields) {
     return act(async () => {
+      const source = fields === note.value?.fields ? snapshot(note.value!) : fields
       useNote(
         await repo.value!.create(
-          { ...fields, deleted: false, title: ('恢复 · ' + fields.title).slice(0, 200) },
+          { ...source, deleted: false, title: ('恢复 · ' + fields.title).slice(0, 200) },
           true,
         ),
       )
@@ -610,11 +813,18 @@ export function useWorkspace() {
     })
   }
   function page(step: number) {
+    clearSelection()
+    list.value = []
     offset.value += step * 50
     void search().catch(report)
   }
   onMounted(async () => {
     await getCurrentWindow().onCloseRequested(async (event) => {
+      if (inputPending()) {
+        event.preventDefault()
+        message('请先完成输入法选词或等待图片保存')
+        return
+      }
       if (busy.value) {
         event.preventDefault()
         message('正在完成本机操作，请稍后关闭')
@@ -642,7 +852,7 @@ export function useWorkspace() {
       true,
     )
     window.addEventListener('blur', () => {
-      if (!busy.value) void flush().catch(report)
+      if (!busy.value && !inputPending()) void flush().catch(report)
     })
     window.addEventListener('focus', () => {
       if (!dirty.value) void sync()
@@ -657,6 +867,29 @@ export function useWorkspace() {
     await login()
   })
   return {
+    homeNote,
+    equip,
+    historyAction,
+    historyPreview,
+    catalogEdit,
+    multi,
+    selected,
+    results,
+    action,
+    batchFolder,
+    selectRow,
+    selectPage,
+    clearSelection,
+    prepareBatch,
+    runBatch,
+    composingMeta,
+    kind,
+    inventory,
+    requestUpload,
+    confirmUpload,
+    missingImages,
+    loadImages,
+    settle,
     closePanel,
     cloud,
     syncing,

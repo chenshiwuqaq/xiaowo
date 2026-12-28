@@ -1,7 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Fields, Choice, Dispute } from '../src/sync/merge'
 
+import type { SyncInfo } from './syncState'
+
 export type Note = {
+  sync: SyncInfo
   id: number
   rev: number
   uid: string
@@ -14,7 +17,7 @@ export type Note = {
   choices: Choice[] | null
   version: number | null
 }
-export type Brief = Pick<Note, 'id' | 'rev'> & {
+export type Brief = Pick<Note, 'id' | 'rev' | 'uid' | 'sync'> & {
   title: string
   summary: string
   modified: number
@@ -29,9 +32,19 @@ export type Preferences = {
   download?: boolean
   upload?: boolean
 }
-export type Folder = { id: number; name: string; children: Folder[] }
+export type Folder = {
+  id: number
+  name: string
+  children: Folder[]
+  icon?: string
+  sortOrder?: number
+  parentId?: number
+}
+export type Category = { id: number; name: string; mode: string; plugins: string[]; allExtensions?: boolean }
+export type CatalogChange = { entity: string; action: string; id?: number; data: Record<string, unknown> }
 export type Credentials = { username: string; password: string }
 export type Status = {
+  growth?: import('../src/api/types').Growth
   name?: string
   protocol?: number
   canPush?: boolean
@@ -43,7 +56,8 @@ export type Status = {
   catalog?: {
     missing?: number
     folders?: Folder[]
-    types?: { defaultId: number; items: { id: number; name: string }[] }
+    types?: { defaultId: number; items: Category[] }
+    tags?: { id: number; name: string; color: string }[]
   }
   pending: number
   downloaded: number
@@ -56,6 +70,7 @@ export type Status = {
   xp: number
   inbox: number
   events: number
+  held: number
 }
 export type Imported = { name: string; title: string; content: string; error?: string; done?: boolean }
 
@@ -83,8 +98,8 @@ export class DesktopRepository {
   status() {
     return this.call<Status>('status')
   }
-  list(term: string, scope: string, folder: string, tag: string, offset: number) {
-    return this.call<Brief[]>('list', { term, scope, folder, tag, offset })
+  list(term: string, scope: string, folder: string, tag: string, offset: number, kind = '') {
+    return this.call<Brief[]>('list', { term, scope, folder, tag, offset, kind })
   }
   get(id: number) {
     return this.call<Note>('get', { id })
@@ -101,12 +116,13 @@ export class DesktopRepository {
     }
   }
   resolve(n: Note, fields: Fields) {
-    return this.call<Note>('resolve', { id: n.id, rev: n.rev, version: n.version, fields })
+    return this.call<Note>('resolve', { id: n.id, uid: n.uid, rev: n.rev, version: n.version, fields })
   }
-  async sync(full = false, canResolve: (id: number) => boolean = () => true) {
-    const ids = await this.call<number[]>('sync', { full })
+  async sync(full = false, canResolve: (id: number) => boolean = () => true, target?: number) {
+    const ids = await this.call<number[]>('sync', { full, target })
     let changed = false
     for (const id of ids) {
+      if (target && id !== target) continue
       const n = await this.get(id)
       if (!n.remote || !n.base || n.choices?.length || n.draft != null || !canResolve(id)) continue
       const result = await compare(n)
@@ -114,7 +130,7 @@ export class DesktopRepository {
       await this.resolve(n, result.fields)
       changed = true
     }
-    if (changed) await this.call('sync')
+    if (changed) await this.call('sync', { target })
   }
 }
 

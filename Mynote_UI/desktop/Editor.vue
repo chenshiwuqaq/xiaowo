@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { editorControls } from '../src/components/notes/editorControls'
 import Vditor from 'vditor'
 import 'vditor/dist/index.css'
 import '../src/styles/editorFonts.css'
@@ -15,7 +16,7 @@ let ready = false,
 let last = ''
 function composition(value: boolean) {
   composing = value
-  if (!value) emit('edited')
+  if (!value) queueMicrotask(changed)
 }
 function changed() {
   if (!ready || composing || props.locked) return
@@ -43,28 +44,12 @@ onMounted(() => {
     cache: { enable: false },
     theme: props.dark ? 'dark' : 'classic',
     placeholder: '从这里开始写…',
-    toolbar: [
-      'headings',
-      'bold',
-      'italic',
-      'strike',
-      'link',
-      '|',
-      'list',
-      'ordered-list',
-      'check',
-      'quote',
-      'code',
-      'table',
-      'upload',
-      '|',
-      'undo',
-      'redo',
-      'edit-mode',
-      'both',
-    ],
-    toolbarConfig: { pin: true },
-    preview: { markdown: { autoSpace: false, sanitize: true } },
+    ...editorControls(),
+    preview: {
+      markdown: { autoSpace: false, sanitize: true, footnotes: true, toc: true, mark: true },
+      theme: { current: props.dark ? 'dark' : 'light' },
+      hljs: { style: props.dark ? 'native' : 'github' },
+    },
     after: () => {
       if (!editor) return
       last = editor.getValue()
@@ -104,7 +89,7 @@ onMounted(() => {
 })
 watch(
   () => props.dark,
-  (d) => editor?.setTheme(d ? 'dark' : 'classic'),
+  (d) => editor?.setTheme(d ? 'dark' : 'classic', d ? 'dark' : 'light', d ? 'native' : 'github'),
 )
 watch(
   () => props.locked,

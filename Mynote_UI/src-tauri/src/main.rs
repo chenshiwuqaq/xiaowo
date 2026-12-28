@@ -168,15 +168,29 @@ impl Workspace {
                 db.execute("UPDATE cloud_state SET expired=0", [])?;
                 db.execute("UPDATE workspace SET online=1", [])?;
             }
+            "missingImages" => {
+                let n = store::get(db, https::number(&q["id"])?)?;
+                return Ok(json!(assets::missing(
+                    db,
+                    https::string(&n["fields"]["content"])?
+                )?));
+            }
+            "home" => return store::home(db),
             "list" => return store::list(db, &q),
             "get" => return store::get(db, q["id"].as_i64().ok_or("未选择笔记")?),
+            "organize" => return store::organize(db, &q),
             "save" => return store::save(db, &q),
             "resolve" => return store::resolve(db, &q),
             "online" => {
                 db.execute("UPDATE workspace SET online=?", [q["online"] == true])?;
             }
+            "inventory" => return store::inventory(db),
+            "upload" if self.cloud.is_some() => {
+                let _guard = self.network.try_lock().map_err(|_| "请等待同步结束")?;
+                store::consent(db, &q)?;
+            }
             "prefs" => {
-                db.execute("UPDATE workspace SET prefs=?", [q.to_string()])?;
+                db.execute("UPDATE workspace SET prefs=json_set(?,'$.upload',json(coalesce(prefs->'$.upload','false')))", [q.to_string()])?;
             }
             "sync" if self.cloud.is_none() => return simulation::sync(db),
             "simulate" if self.cloud.is_none() => return simulation::change(db, &q),
@@ -198,7 +212,7 @@ impl Workspace {
             "contents" => return vault::contents(&dir, q["time"].as_i64().ok_or("请选择备份")?),
             "diagnostics" => {
                 let s = store::status(db)?;
-                let report = json!({"version":env!("CARGO_PKG_VERSION"),"protocol":1,"database":3,
+                let report = json!({"version":env!("CARGO_PKG_VERSION"),"protocol":1,"database":4,
                   "transport":if self.cloud.is_some(){"https"}else{"simulation"},"online":s["online"],"outbox":s["pending"],"inbox":s["inbox"],
                   "conflicts":s["conflicts"],"events":s["events"]});
                 let Some(path) = rfd::FileDialog::new()
@@ -241,7 +255,20 @@ fn dispatch(shared: &Shared, op: &str, q: Value, session: &str) -> Result<Value>
         && w.db.is_some()
         && (matches!(
             op,
-            "sync" | "copy" | "history" | "checkin" | "assistant" | "extensions"
+            "sync"
+                | "overview"
+                | "equip"
+                | "historyPreview"
+                | "restoreHistory"
+                | "erase"
+                | "catalogEdit"
+                | "tools"
+                | "settle"
+                | "copy"
+                | "history"
+                | "checkin"
+                | "assistant"
+                | "extensions"
         ) || op == "cache" && q["clear"] != true)
     {
         if let Some(api) = w.cloud.clone() {

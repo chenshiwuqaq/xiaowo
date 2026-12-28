@@ -20,7 +20,7 @@ fn upgrade_protects_pending_and_rejects_future() -> Result<()> {
         .unwrap()
         .iter()
         .any(|r| r["fields"]["title"] == "升级前的草稿"));
-    c.execute_batch("PRAGMA user_version=4;")?;
+    c.execute_batch("PRAGMA user_version=5;")?;
     drop(c);
     assert!(vault::open(path).is_err());
     Ok(())

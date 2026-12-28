@@ -9,6 +9,40 @@ static UPLOAD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^/upload/image/[0-9-]+/[a-f0-9-]{36}\.(jpeg|jpg|gif|png|webp)$").unwrap()
 });
 
+// Known links can be normalized without a network request, even during a later edit.
+pub fn known_links(c: &Connection, body: &str) -> Result<String> {
+    let mut result = body.to_owned();
+    for capture in LOCAL.captures_iter(body) {
+        if let Some(link) = c
+            .query_row(
+                "SELECT url FROM asset_links WHERE uid=? AND url IS NOT NULL",
+                [&capture[1]],
+                |r| r.get::<_, String>(0),
+            )
+            .optional()?
+        {
+            result = result.replace(&capture[0], &link);
+        }
+    }
+    Ok(result)
+}
+
+pub fn missing(c: &Connection, body: &str) -> Result<Vec<String>> {
+    static IMAGE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"!\[[^\]]*\]\((/upload/image/[^)]+)\)").unwrap());
+    let mut absent = Vec::new();
+    for capture in IMAGE.captures_iter(body) {
+        if !c
+            .prepare("SELECT 1 FROM asset_links JOIN assets USING(uid) WHERE url=?")?
+            .exists([&capture[1]])?
+            && !absent.iter().any(|v| v == &capture[1])
+        {
+            absent.push(capture[1].to_string());
+        }
+    }
+    Ok(absent)
+}
+
 pub fn canonical(c: &Connection, api: &Cloud, body: &str) -> Result<String> {
     let mut result = body.to_string();
     for capture in LOCAL.captures_iter(body) {
@@ -32,6 +66,9 @@ pub fn canonical(c: &Connection, api: &Cloud, body: &str) -> Result<String> {
                 .mime_str(&format!("image/{ext}"))?;
             let form = Form::new().text("assetUid", id.clone()).part("file", part);
             cloud::online(c)?;
+            if !protocol::may_upload(c)? {
+                return Err("上传已暂停".into());
+            }
             let info = api.send(api.request("POST", "/sync/v1/assets")?.multipart(form))?;
             let link = string(&info["url"])?;
             if info["assetUid"] != id
@@ -55,11 +92,19 @@ pub fn canonical(c: &Connection, api: &Cloud, body: &str) -> Result<String> {
     Ok(result)
 }
 
-pub fn cache(c: &Connection, api: &Cloud) -> Result<Value> {
+pub fn cache(c: &Connection, api: &Cloud, target: Option<i64>) -> Result<Value> {
     let v: i64 = c.query_row("SELECT protocol FROM cloud_state", [], |r| r.get(0))?;
     if v != 1 {
         return Err("当前服务尚未提供授权图片清单".into());
     }
+    let wanted = if let Some(id) = target {
+        Some(missing(
+            c,
+            string(&store::get(c, id)?["fields"]["content"])?,
+        )?)
+    } else {
+        None
+    };
     let mut cursor = String::new();
     let mut count = 0;
     loop {
@@ -74,6 +119,12 @@ pub fn cache(c: &Connection, api: &Cloud) -> Result<Value> {
             cursor = id.clone();
             let sha = string(&item["sha256"])?;
             let link = string(&item["url"])?;
+            if wanted
+                .as_ref()
+                .is_some_and(|urls| !urls.iter().any(|url| url == link))
+            {
+                continue;
+            }
             if !UPLOAD.is_match(link) {
                 return Err("图片位置异常".into());
             }
@@ -87,10 +138,20 @@ pub fn cache(c: &Connection, api: &Cloud) -> Result<Value> {
                 continue;
             }
             cloud::online(c)?;
+            if target.is_none()
+                && !c
+                    .prepare("SELECT 1 FROM workspace WHERE json_extract(prefs,'$.download')=1")?
+                    .exists([])?
+            {
+                return Ok(json!(count));
+            }
             let response = api
                 .request("GET", &format!("/sync/v1/assets/{id}"))?
                 .send()
                 .map_err(|_| "下载图片失败")?;
+            if response.status() == 401 {
+                return Err(https::EXPIRED.into());
+            }
             if response.status() != 200 {
                 return Err("图片暂不可用".into());
             }

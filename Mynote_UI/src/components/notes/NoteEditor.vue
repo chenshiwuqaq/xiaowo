@@ -9,6 +9,7 @@
  *    本地缓存会造成"刷新后看到旧内容"的错觉，自动保存已经承担了防丢职责；
  * 3. ready 之前收到的 setValue 调用要排队，否则异步加载完成时会把用户已经输入的内容覆盖掉。
  */
+import { editorControls } from './editorControls'
 import Vditor from 'vditor'
 // Vditor v4 的 UMD 包不会自动注入样式，必须手动引入，否则工具栏/下拉菜单会无样式堆叠
 import 'vditor/dist/index.css'
@@ -86,33 +87,6 @@ function endComposition() {
 let pendingValue: string | null = props.modelValue
 let syncing = false
 
-/** 工具栏：常用 Markdown 能力 + 内置模式切换，精简到单行可容纳，避免折行吞掉正文 */
-const TOOLBAR: (string | any)[] = [
-  'headings',
-  'bold',
-  'italic',
-  'strike',
-  'link',
-  '|',
-  'list',
-  'ordered-list',
-  'check',
-  'quote',
-  'line',
-  'code',
-  'inline-code',
-  'table',
-  '|',
-  'undo',
-  'redo',
-  '|',
-  'edit-mode',
-  'both',
-  '|',
-  'upload',
-  'fullscreen',
-]
-
 function buildOptions(): any {
   return {
     cdn: '/vditor',
@@ -124,8 +98,7 @@ function buildOptions(): any {
     theme: theme.mode === 'dark' ? 'dark' : 'classic',
     icon: 'ant',
     iconTheme: 'outlined',
-    toolbar: TOOLBAR,
-    toolbarConfig: { pin: true },
+    ...editorControls(),
     preview: {
       hljs: { style: theme.mode === 'dark' ? 'native' : 'github', lineNumber: false },
       theme: { current: theme.mode === 'dark' ? 'dark' : 'light' },
@@ -140,10 +113,8 @@ function buildOptions(): any {
       },
       actions: ['desktop', 'tablet', 'mobile'],
     },
-    counter: { enable: true, type: 'markdown' },
     cache: { enable: false },
     typewriterMode: false,
-    undoDelay: 800,
     // 图片粘贴/拖拽/上传都走后端 /api/file/upload，落本机磁盘并以相对路径引用
     upload: {
       multiple: true,

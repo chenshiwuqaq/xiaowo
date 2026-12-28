@@ -456,3 +456,86 @@ aside footer button:first-child {
     linear-gradient(90deg, transparent 49%, #fffaf1 49% 51%, transparent 51%),
     linear-gradient(transparent 43%, #fffaf1 43% 45%, transparent 45%);
 }
+
+.queue-filter,
+.batch-bar {
+  background: var(--paper-surface);
+  font-size: 13px;
+}
+.card {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+article header,
+article footer,
+.cloudbar {
+  flex-wrap: wrap;
+}
+.cloudbar {
+  gap: 4px;
+  overflow-wrap: anywhere;
+}
+.editor .vditor--fullscreen {
+  background: var(--paper-surface);
+}
+.editor .vditor-toolbar {
+  flex-wrap: wrap;
+}
+@media (max-width: 1020px) {
+  article header,
+  article footer {
+    padding: 4px 10px;
+    gap: 2px;
+  }
+  article button {
+    padding: 5px 6px;
+  }
+  .heading {
+    padding: 6px 3%;
+  }
+  .meta select {
+    max-width: 120px;
+  }
+}
+
+.batch-bar {
+  display: flex;
+  flex-wrap: wrap;
+  border-radius: 8px;
+  justify-content: space-around;
+}
+.batch-bar button {
+  padding: 4px 7px;
+}
+.batch-bar small {
+  text-align: center;
+  width: 100%;
+  color: var(--ink-3);
+}
+
+.added {
+  background: #40935030;
+}
+.removed {
+  background: #df785f30;
+  text-decoration: line-through;
+}
+
+.sections {
+  font-size: 13px;
+  gap: 0;
+}
+.sections button {
+  padding: 3px 7px;
+}
+@media (max-height: 650px) {
+  aside {
+    gap: 5px;
+  }
+  aside header {
+    min-height: 42px;
+  }
+  aside footer {
+    min-height: 36px;
+  }
+}

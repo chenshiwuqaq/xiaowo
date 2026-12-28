@@ -157,6 +157,24 @@ pub mod integration {
     }
     #[test]
     #[ignore = "requires authorized live test account"]
+    fn existing_account_capability() -> Result<()> {
+        let home = PathBuf::from(std::env::var_os("XW_TEST_HOME").ok_or("需已有联调目录")?);
+        let raw = std::fs::read(home.join("account.dpapi"))?;
+        let cloud = Cloud::login(&serde_json::from_slice(&vault::protect(&raw, false)?)?)?;
+        let boot = cloud.probe()?;
+        if boot.is_null() {
+            println!("legacy service");
+        } else {
+            assert_eq!(number(&boot["userId"])?, cloud.auth.user);
+            println!(
+                "protocol {} writable {}",
+                boot["protocol"], boot["writable"]
+            );
+        }
+        Ok(())
+    }
+    #[test]
+    #[ignore = "requires authorized live test account"]
     fn live_https_protocol() -> Result<()> {
         let cloud = Cloud::login(&account()?)?;
         let profile = cloud.get("/user/profile")?;

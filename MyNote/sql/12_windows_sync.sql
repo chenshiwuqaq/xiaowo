@@ -23,6 +23,7 @@ CREATE TABLE mn_sync_change(user_id BIGINT NOT NULL,seq BIGINT NOT NULL,note_uid
   kind VARCHAR(24) NOT NULL,op_id CHAR(36), PRIMARY KEY(user_id,seq), KEY by_note(user_id,note_uid,seq)) ENGINE=InnoDB;
 CREATE TABLE mn_sync_receipt(user_id BIGINT NOT NULL,op_id CHAR(36) NOT NULL,digest CHAR(64) NOT NULL,
   note_uid CHAR(36) NOT NULL,server_id BIGINT NOT NULL,revision BIGINT NOT NULL,seq BIGINT NOT NULL,
+  settlement VARCHAR(16) NOT NULL,baseline_digest CHAR(64) NOT NULL,
   PRIMARY KEY(user_id,op_id)) ENGINE=InnoDB;
 CREATE TABLE mn_writing_day(user_id BIGINT NOT NULL,write_day DATE NOT NULL,words BIGINT NOT NULL,xp INT NOT NULL,
   PRIMARY KEY(user_id,write_day)) ENGINE=InnoDB;
