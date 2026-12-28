@@ -19,6 +19,8 @@ pub struct Credentials {
 pub struct Cloud {
     pub auth: Credentials,
     pub http: Client,
+    #[cfg(test)]
+    pub fixture: Option<Arc<dyn Fn(reqwest::blocking::Request) -> Result<Value> + Send + Sync>>,
 }
 fn client() -> Result<Client> {
     Ok(Client::builder()
@@ -83,6 +85,8 @@ impl Cloud {
         Ok(Self {
             auth,
             http: client()?,
+            #[cfg(test)]
+            fixture: None,
         })
     }
     pub fn login(q: &Value) -> Result<Self> {
@@ -106,9 +110,15 @@ impl Cloud {
         Ok(Self {
             auth: Credentials { user, name, token },
             http,
+            #[cfg(test)]
+            fixture: None,
         })
     }
     pub fn get(&self, path: &str) -> Result<Value> {
+        #[cfg(test)]
+        if self.fixture.is_some() {
+            return self.send(self.request("GET", path)?);
+        }
         decode(self.request("GET", path)?, false)
     }
     pub fn request(&self, method: &str, path: &str) -> Result<RequestBuilder> {
@@ -121,9 +131,17 @@ impl Cloud {
             .bearer_auth(&self.auth.token))
     }
     pub fn send(&self, req: RequestBuilder) -> Result<Value> {
+        #[cfg(test)]
+        if let Some(fixture) = &self.fixture {
+            return fixture(req.build()?);
+        }
         decode(req, false)
     }
     pub fn probe(&self) -> Result<Value> {
+        #[cfg(test)]
+        if self.fixture.is_some() {
+            return self.get("/sync/v1/bootstrap");
+        }
         decode(self.request("GET", "/sync/v1/bootstrap")?, true)
     }
 }

@@ -370,6 +370,25 @@ fn batch_51_checks_revision_and_uid_per_note() -> Result<()> {
     assert_eq!(rows.len(), 51);
     let page_two = store::list(&c, &json!({"scope":"all","offset":50}))?;
     assert_eq!(page_two[0], rows[50]);
+    assert_eq!(
+        files::export(&c, &json!({"selected":[rows[1],rows[3]],"images":true}))?,
+        0
+    );
+    let zip = files::EXPORT_DIR.with(|dir| dir.path().join("小窝笔记.zip"));
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(zip)?)?;
+    assert_eq!(archive.len(), 2);
+    for (index, (name, row)) in [("实验.md", &rows[1]), ("实验 (2).md", &rows[3])]
+        .iter()
+        .enumerate()
+    {
+        use std::io::Read;
+        let mut file = archive.by_index(index)?;
+        assert_eq!(file.name(), *name);
+        let mut body = String::new();
+        file.read_to_string(&mut body)?;
+        assert_eq!(body, row["summary"]);
+    }
+    assert!(files::export(&c, &json!({"selected":rows,"images":true})).is_err());
     let mut stale = store::get(&c, number(&rows[3]["id"])?)?;
     stale["fields"]["title"] = json!("另一端修改");
     let latest = store::save(&mut c, &stale)?;
@@ -422,5 +441,179 @@ fn offline_home_only_shows_this_accounts_active_notes() -> Result<()> {
     assert_eq!(b["stats"], Value::Null);
     assert_eq!(b["estimate"], 0);
     assert!(items(&b["recent"])?.is_empty());
+    Ok(())
+}
+
+// Drive the real synchronization loop through fixed HTTP responses. This fixture
+// cannot contact a server, create accounts, or fall back to the live transport.
+#[test]
+fn legacy_to_v1_reset_paused_receipt_and_retry() -> Result<()> {
+    use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
+    let phase = Arc::new(AtomicUsize::new(0));
+    let stage = phase.clone();
+    let mut api = fake_api()?;
+    let sent = Arc::new(Mutex::new(Vec::<Value>::new()));
+    let pushes = sent.clone();
+    let copies = Arc::new(AtomicUsize::new(0));
+    let attempts = copies.clone();
+    let key = uuid();
+    let cloud_key = key.clone();
+    api.fixture = Some(Arc::new(move |request| {
+        let step = stage.load(SeqCst);
+        let path = request.url().path().strip_prefix("/api").unwrap();
+        let query = request.url().query().unwrap_or("");
+        let snapshot =
+            json!({"serverId":"91","revision":"1","noteUid":cloud_key,"fields":fields("旧稿")});
+        let body = match (request.method().as_str(), path) {
+            ("GET", "/user/profile") => json!({"id":88,"noteTypes":{"items":[]}}),
+            ("GET", "/user/growth") => json!({"xp":0}),
+            ("GET", "/folder/tree" | "/tag/list" | "/note/trash") => json!([]),
+            ("GET", "/note/list") => json!([{"id":91}]),
+            ("GET", "/note/91") => {
+                json!({"id":91,"content":"旧稿","title":"实验","folderId":0,"noteType":1,"tags":[]})
+            }
+            ("POST", "/note") if step == 0 => {
+                attempts.fetch_add(1, SeqCst);
+                return Err("模拟副本响应丢失".into());
+            }
+            ("GET", "/sync/v1/bootstrap") if step == 0 => Value::Null,
+            ("GET", "/sync/v1/bootstrap") => {
+                json!({"userId":"88","protocol":1,"writable":step>=2 && step!=4,
+                "maxId":"91","total":1,"cursor":if step>=2{"9"}else{"2"}})
+            }
+            ("GET", "/sync/v1/notes") => json!({"items":[snapshot],"afterId":"91","hasMore":false}),
+            ("GET", "/sync/v1/changes") if step >= 2 && query.starts_with("after=2&") => {
+                json!({"status":"RESET_REQUIRED"})
+            }
+            ("GET", "/sync/v1/changes") => {
+                json!({"items":[],"nextCursor":if step>=2{"9"}else{"2"},"hasMore":false})
+            }
+            ("POST", "/sync/v1/push") if step == 3 || step == 5 => {
+                let payload: Value =
+                    serde_json::from_slice(request.body().unwrap().as_bytes().unwrap())?;
+                pushes.lock().unwrap().push(payload.clone());
+                if step == 3 {
+                    return Err("模拟回执丢失".into());
+                }
+                json!([{"status":"DUPLICATE","opId":payload["operations"][0]["opId"],"serverId":"91","revision":"2","settlement":"CONFIRMED"}])
+            }
+            _ => panic!("unexpected {} {path} at phase {step}", request.method()),
+        };
+        Ok(body)
+    }));
+    let dir = tempfile::tempdir()?;
+    let mut c = vault::open_workspace(dir.path(), false)?;
+    let run = |c: &mut Connection| cloud::run(c, &api, "sync", &json!({}));
+    run(&mut c)?;
+    let mut note = store::get(&c, 1)?;
+    note["fields"] = fields("本地草稿");
+    let note = store::save(&mut c, &note)?;
+    assert!(cloud::run(&mut c, &api, "copy", &note).is_err());
+    drop(c);
+    let mut c = vault::open_workspace(dir.path(), false)?;
+    assert!(cloud::run(&mut c, &api, "copy", &note).is_err());
+    assert_eq!(copies.load(SeqCst), 1);
+    phase.store(1, SeqCst);
+    run(&mut c)?;
+    assert_eq!(store::get(&c, 1)?["uid"], key);
+    let reviewed = store::inventory(&c)?;
+    assert_eq!(reviewed[0]["copies"], "2→待核对");
+    let consent = json!({"enabled":true,"reviewed":reviewed});
+    assert!(store::consent(&mut c, &consent).is_err());
+    phase.store(2, SeqCst);
+    run(&mut c)?;
+    assert_eq!(
+        c.query_row("SELECT cursor FROM workspace", [], |r| r.get::<_, i64>(0))?,
+        9
+    );
+    assert!(sent.lock().unwrap().is_empty());
+    store::consent(&mut c, &consent)?;
+    phase.store(3, SeqCst);
+    for _ in 0..3 {
+        assert!(run(&mut c).is_err());
+    }
+    store::consent(&mut c, &json!({"enabled":false}))?;
+    drop(c);
+    let mut c = vault::open_workspace(dir.path(), false)?;
+    run(&mut c)?;
+    let reviewed = store::inventory(&c)?;
+    store::consent(&mut c, &json!({"enabled":true,"reviewed":reviewed}))?;
+    phase.store(4, SeqCst);
+    run(&mut c)?;
+    assert_eq!(sent.lock().unwrap().len(), 3);
+    assert_eq!(store::get(&c, 1)?["sync"]["kind"], "retry");
+    phase.store(5, SeqCst);
+    run(&mut c)?;
+    let all = sent.lock().unwrap();
+    assert_eq!(all.len(), 4);
+    assert!(all.iter().all(|p| p == &all[0]));
+    assert_eq!(all[0]["operations"][0]["kind"], "UPDATE");
+    assert_eq!(all[0]["operations"][0]["noteUid"], key);
+    assert_eq!(store::get(&c, 1)?["sync"]["kind"], "confirmed");
+    assert_eq!(store::status(&c)?["pending"], 0);
+    Ok(())
+}
+
+#[test]
+fn failed_image_is_retryable_without_publishing_local_urls() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut c = vault::open_workspace(dir.path(), false)?;
+    let mut api = fake_api()?;
+    let image=files::image(&c,"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZlqYAAAAASUVORK5CYII=")?;
+    let local = string(&image)?;
+    let sha = local.trim_start_matches(files::PREFIX).to_owned();
+    let len = files::attachment(&c, &sha)?.1.len();
+    let url = format!("/upload/image/202612/{}.png", uuid());
+    let link = url.clone();
+    let asset = uuid();
+    c.execute(
+        "INSERT INTO asset_links VALUES(?,?,NULL)",
+        params![sha, asset],
+    )?;
+    catalog(&c, &json!({"writable":true,"total":0}))?;
+    c.execute("UPDATE cloud_state SET complete=1", [])?;
+    store::save(
+        &mut c,
+        &json!({"fields":fields(&format!("![图]({local})"))}),
+    )?;
+    store::save(&mut c, &json!({"fields":fields("其他篇")}))?;
+    let reviewed = store::inventory(&c)?;
+    store::consent(&mut c, &json!({"enabled":true,"reviewed":reviewed}))?;
+    let failed = std::sync::atomic::AtomicBool::new(false);
+    api.fixture = Some(Arc::new(move |request| {
+        if request.url().path() == "/api/sync/v1/assets" {
+            let size = if failed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                len
+            } else {
+                len + 1
+            };
+            return Ok(json!({"assetUid":asset,"sha256":sha,"size":size,"url":link}));
+        }
+        assert_eq!(request.url().path(), "/api/sync/v1/push");
+        let payload: Value = serde_json::from_slice(request.body().unwrap().as_bytes().unwrap())?;
+        assert!(!payload.to_string().contains(files::PREFIX));
+        let sent = &payload["operations"][0];
+        let server = if sent["fields"]["content"] == "其他篇" {
+            "13"
+        } else {
+            "12"
+        };
+        Ok(
+            json!([{"status":"APPLIED","opId":sent["opId"],"serverId":server,"revision":"1","settlement":"CONFIRMED"}]),
+        )
+    }));
+    push(&mut c, &api, false, None)?;
+    assert_eq!(store::get(&c, 1)?["sync"]["kind"], "asset");
+    assert_eq!(store::get(&c, 2)?["sync"]["kind"], "confirmed");
+    assert_eq!(
+        store::list(&c, &json!({"scope":"pending","kind":"asset"}))?[0]["id"],
+        1
+    );
+    drop(c);
+    let mut c = vault::reopen(dir.path())?;
+    push(&mut c, &api, false, Some(1))?;
+    assert_eq!(store::status(&c)?["pending"], 0);
+    assert!(assets::missing(&c, &format!("![图]({url})"))?.is_empty());
+    assert!(files::attachment(&c, url.trim_start_matches('/')).is_ok());
     Ok(())
 }

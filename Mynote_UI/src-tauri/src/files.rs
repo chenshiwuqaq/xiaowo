@@ -151,6 +151,10 @@ fn filename(title: &str) -> String {
         name.into()
     }
 }
+#[cfg(test)]
+thread_local! {
+    pub static EXPORT_DIR:tempfile::TempDir=tempfile::tempdir().unwrap();
+}
 pub fn export(c: &Connection, q: &Value) -> Result<Value> {
     let ext = if q["txt"] == true { "txt" } else { "md" };
     let mut docs: Vec<Fields> = vec![];
@@ -191,6 +195,9 @@ pub fn export(c: &Connection, q: &Value) -> Result<Value> {
     } else {
         &docs[0].title
     };
+    #[cfg(test)]
+    let path = EXPORT_DIR.with(|dir| dir.path().join(format!("{}.{suffix}", filename(title))));
+    #[cfg(not(test))]
     let Some(path) = FileDialog::new()
         .set_title("另存为明文文件")
         .add_filter(suffix, &[suffix])

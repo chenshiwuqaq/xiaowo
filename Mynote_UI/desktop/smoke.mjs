@@ -50,15 +50,21 @@ function fixture() {
     bytes: 0,
     prefs: {},
   }
+  let closeRequested
+  let destroyed = false
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' } },
-    transformCallback: () => 1,
+    transformCallback: (callback) => {
+      closeRequested = callback
+      return 1
+    },
     async invoke(cmd, { op, q }) {
+      if (cmd === 'plugin:window|destroy') destroyed = true
       if (cmd !== 'workspace') return 1
       if (op === 'resume') return { account: 3, session: 'fixture' }
       if (op === 'status') return status
       if (op === 'list') return notes.slice(q.offset, q.offset + 51)
-      if (op === 'home') return {recent:notes.slice(0,3),pinned:[],estimate:8,stats:null}
+      if (op === 'home') return { recent: notes.slice(0, 3), pinned: [], estimate: 8, stats: null }
       if (op === 'get') return structuredClone(notes[q.id - 1])
       if (op === 'save') return structuredClone({ ...notes[q.id - 1], fields: q.fields })
       throw Error(op)
@@ -79,6 +85,23 @@ function fixture() {
       fullscreen: check('[data-type="fullscreen"]'),
       fit: document.body.scrollWidth <= innerWidth,
     }
+    const body = document.querySelector('.vditor-ir pre.vditor-reset')
+    body.focus()
+    const range = document.createRange()
+    range.selectNodeContents(body.querySelector('p') ?? body)
+    range.collapse(true)
+    getSelection().removeAllRanges()
+    getSelection().addRange(range)
+    body.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true }))
+    document.querySelectorAll('.card')[1].click()
+    await wait(30)
+    checks.compositionSwitch = document.querySelector('.card.chosen') === document.querySelector('.card')
+    await closeRequested({ event: 'tauri://close-requested', id: 1 })
+    checks.compositionClose = !destroyed
+    body.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '薄荷' }))
+    await wait(100)
+    await closeRequested({ event: 'tauri://close-requested', id: 2 })
+    checks.closeAfterComposition = destroyed
     click('批量整理')
     await wait(50)
     click('全选本页')
@@ -90,10 +113,11 @@ function fixture() {
       document.querySelectorAll('.card').length === 1 && !document.querySelector('.card[aria-pressed="true"]')
     click('首页')
     await wait(100)
-    checks.offlineHome=document.querySelector('.modal')?.innerText.includes('最近在写')===true
+    checks.offlineHome = document.querySelector('.modal')?.innerText.includes('最近在写') === true
     document.querySelector('.modal .sides button')?.click()
     await wait(100)
-    checks.reopen=!document.querySelector('.modal') && document.querySelector('.title')?.value==='离线实验'
+    checks.reopen =
+      !document.querySelector('.modal') && document.querySelector('.title')?.value === '离线实验'
     document.title = JSON.stringify({ checks, failures })
   })
 }
