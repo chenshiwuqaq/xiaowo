@@ -35,6 +35,7 @@ public class GrowthService {
 
     private final UserDAO users;
     private final ObjectMapper json;
+    private final jakarta.persistence.EntityManager em;
 
     public static LocalDate today() {
         return LocalDate.now(ZoneId.of("Asia/Shanghai"));
@@ -125,7 +126,32 @@ public class GrowthService {
 
     /** 与正文和书写日志共用事务，只处理本次新增字数。 */
     public GrowthVO recordWriting(int delta) {
-        return change((state, day) -> state.write(day, delta));
+        return recordWriting(today(), delta);
+    }
+
+    public GrowthVO recordWriting(LocalDate date, int delta) {
+        return change((state, today) -> {
+            if (delta <= 0 || date.isAfter(today)) return;
+            var key = new SyncJournal.Day(UserContext.require(), date);
+            var total = em.find(SyncJournal.Total.class, key);
+            if (total == null) {
+                total = new SyncJournal.Total();
+                total.day = key;
+                if (date.equals(state.writingDate)) {
+                    total.words = state.words;
+                    total.xp = Math.min(DAILY_LIMIT, state.words / WORDS_PER_XP);
+                }
+                em.persist(total);
+            }
+            total.words += delta;
+            int target = (int)Math.min(DAILY_LIMIT, total.words / WORDS_PER_XP);
+            state.xp += target - total.xp;
+            total.xp = target;
+            if (state.writingDate == null || !state.writingDate.isAfter(date)) {
+                state.writingDate = date;
+                state.words = (int)Math.min(DAILY_LIMIT * WORDS_PER_XP, total.words);
+            }
+        });
     }
 
     // 复用用户 JSON 的独立服务端分区。设置接口仅合并白名单字段，不能写入经验。

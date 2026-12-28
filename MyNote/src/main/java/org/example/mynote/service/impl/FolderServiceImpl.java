@@ -38,6 +38,9 @@ import java.util.stream.Collectors;
  */
 @Service
 public class FolderServiceImpl implements FolderService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.example.mynote.service.SyncJournal journal;
+
 
     /**
      * 祖先链上溯的保护深度：正常树远达不到，仅防脏数据成环时死循环
@@ -92,6 +95,7 @@ public class FolderServiceImpl implements FolderService {
     @Transactional(rollbackFor = Exception.class)
     public FolderNodeVO create(FolderSaveDTO dto) {
         Long userId = UserContext.require();
+        journal.catalog(userId);
         Long parentId = dto.getParentId() == null ? Constants.ROOT_FOLDER_ID : dto.getParentId();
         requireUsableParent(parentId, userId);
         String name = dto.getName().trim();
@@ -119,6 +123,7 @@ public class FolderServiceImpl implements FolderService {
     @Transactional(rollbackFor = Exception.class)
     public FolderNodeVO update(Long id, FolderSaveDTO dto) {
         Long userId = UserContext.require();
+        journal.catalog(userId);
         FolderDO folder = requireFolder(id, userId);
         String name = dto.getName().trim();
         boolean renamed = !name.equals(folder.getName());
@@ -149,6 +154,7 @@ public class FolderServiceImpl implements FolderService {
     @Transactional(rollbackFor = Exception.class)
     public void move(FolderMoveDTO dto) {
         Long userId = UserContext.require();
+        journal.catalog(userId);
         FolderDO folder = requireFolder(dto.getId(), userId);
         Long targetParentId = dto.getParentId();
         if (targetParentId.equals(folder.getId())) {
@@ -183,6 +189,7 @@ public class FolderServiceImpl implements FolderService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
         Long userId = UserContext.require();
+        journal.catalog(userId);
         requireFolder(id, userId);
         List<FolderDO> folders = folderDAO.findByUserIdAndDeletedFalseOrderBySortOrderAsc(userId);
         Set<Long> subtreeIds = collectSubtreeIds(folders, id);
@@ -257,6 +264,7 @@ public class FolderServiceImpl implements FolderService {
         List<NoteDO> notes = noteDAO.findByIdInAndUserIdAndDeletedFalse(noteIds, userId);
         for (NoteDO note : notes) {
             note.setFolderId(Constants.UNFILED_FOLDER_ID);
+            journal.changed(note,"MOVE");
         }
         noteDAO.saveAll(notes);
     }

@@ -21,6 +21,10 @@ public class NoteSaveDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    /** 仅由经过账号与版本校验的同步服务设置。 */
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private String syncUid;
+
     /**
      * 标题，可空；为空时由服务端从正文推断
      */

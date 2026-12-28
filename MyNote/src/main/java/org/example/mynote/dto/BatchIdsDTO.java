@@ -19,6 +19,8 @@ public class BatchIdsDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    private java.util.Map<Long,Long> revisions;
+
     /**
      * 笔记 id 集合，任一 id 不属于当前用户则整单失败
      */

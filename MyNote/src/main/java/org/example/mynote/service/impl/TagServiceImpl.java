@@ -30,6 +30,9 @@ import java.util.List;
  */
 @Service
 public class TagServiceImpl implements TagService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.example.mynote.service.SyncJournal journal;
+
 
     /**
      * 新标签默认色，与笔记保存时自动建标签的缺省色一致
@@ -67,6 +70,7 @@ public class TagServiceImpl implements TagService {
     @Transactional(rollbackFor = Exception.class)
     public TagVO create(TagSaveDTO dto) {
         Long userId = UserContext.require();
+        journal.catalog(userId);
         String name = dto.getName().trim();
         if (tagDAO.findFirstByUserIdAndName(userId, name) != null) {
             throw new BizException(DUPLICATE_NAME_MESSAGE);
@@ -89,7 +93,9 @@ public class TagServiceImpl implements TagService {
     @Transactional(rollbackFor = Exception.class)
     public TagVO update(Long id, TagUpdateDTO dto) {
         Long userId = UserContext.require();
+        journal.catalog(userId);
         TagDO tag = requireTag(id, userId);
+        journal.tags(userId, noteTagDAO.findByTagId(id).stream().map(NoteTagDO::getNoteId).toList());
         String name = dto.getName().trim();
         if (!name.equals(tag.getName()) && tagDAO.findFirstByUserIdAndName(userId, name) != null) {
             throw new BizException(DUPLICATE_NAME_MESSAGE);
@@ -111,7 +117,9 @@ public class TagServiceImpl implements TagService {
     @Transactional(rollbackFor = Exception.class)
     public void delete(Long id) {
         Long userId = UserContext.require();
+        journal.catalog(userId);
         TagDO tag = requireTag(id, userId);
+        journal.tags(userId, noteTagDAO.findByTagId(id).stream().map(NoteTagDO::getNoteId).toList());
         List<NoteTagDO> relations = noteTagDAO.findByTagId(tag.getId());
         if (!relations.isEmpty()) {
             noteTagDAO.deleteAll(relations);

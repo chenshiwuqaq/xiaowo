@@ -23,6 +23,11 @@ public class NoteDO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    @Column(name="note_uid", nullable=false, unique=true, updatable=false, length=36)
+    private String noteUid = java.util.UUID.randomUUID().toString();
+    @Column(nullable=false)
+    private Long revision = 1L;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;

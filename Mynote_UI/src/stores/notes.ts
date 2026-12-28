@@ -1,6 +1,7 @@
 import { useUserStore } from './user'
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
+import { saveWebNote } from '@/repositories/notes'
 import { folderApi, noteApi, tagApi, aiApi } from '@/api'
 import type { AiStatus, FolderNode, NoteDetail, NoteItem, Tag } from '@/api/types'
 
@@ -125,7 +126,8 @@ export const useNotesStore = defineStore('notes', () => {
     saving.value = true
     saveError.value = ''
     try {
-      const updated = await noteApi.update(id, payload)
+      const updated = await saveWebNote(current.value, payload, () =>
+        current.value?.id === id && editVersion === version)
       user.applyGrowth(updated.growth)
       if (current.value?.id !== id) return updated
       current.value = updated
@@ -149,18 +151,18 @@ export const useNotesStore = defineStore('notes', () => {
   }
 
   async function removeNote(id: number) {
-    await noteApi.trashOne(id)
+    await noteApi.trashOne(id, current.value?.id === id ? current.value.revision : notes.value.find(n=>n.id===id)?.revision)
     if (current.value?.id === id) current.value = null
     await Promise.all([loadNotes(), loadFolders()])
   }
 
   async function restoreNote(id: number) {
-    await noteApi.restore(id)
+    await noteApi.restore(id, trash.value.find(n=>n.id===id)?.revision)
     await Promise.all([loadTrash(), loadNotes(), loadFolders()])
   }
 
   async function permanentRemove(id: number) {
-    await noteApi.permanent(id)
+    await noteApi.permanent(id, trash.value.find(n=>n.id===id)?.revision)
     await loadTrash()
   }
 

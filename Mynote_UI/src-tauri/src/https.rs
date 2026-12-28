@@ -1,0 +1,195 @@
+//! The webview never chooses a URL or receives a bearer token.
+use crate::*;
+use reqwest::{
+    blocking::{Client, RequestBuilder, Response},
+    redirect::Policy,
+};
+use std::{io::Read, time::Duration};
+const ORIGIN: &str = "https://47.121.202.205/api";
+pub const EXPIRED: &str = "登录已过期，请重新验证。本机文稿已保留";
+const UNAVAILABLE: &str = "无法连接小窝 HTTPS 服务，请检查网络、系统时间和证书";
+const MAX: u64 = 96 * 1024 * 1024;
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Credentials {
+    pub user: i64,
+    pub name: String,
+    pub token: String,
+}
+#[derive(Clone)]
+pub struct Cloud {
+    pub auth: Credentials,
+    pub http: Client,
+}
+fn client() -> Result<Client> {
+    Ok(Client::builder()
+        .https_only(true)
+        .redirect(Policy::none())
+        .no_proxy()
+        .connect_timeout(Duration::from_secs(9))
+        .timeout(Duration::from_secs(30))
+        .retry(reqwest::retry::never())
+        .build()
+        .map_err(|_| UNAVAILABLE)?)
+}
+pub fn number(v: &Value) -> Result<i64> {
+    v.as_i64()
+        .or_else(|| v.as_str()?.parse().ok())
+        .filter(|n| *n >= 0)
+        .ok_or_else(|| "云端编号异常".into())
+}
+pub fn string(v: &Value) -> Result<&str> {
+    v.as_str().ok_or_else(|| "云端响应不完整".into())
+}
+pub fn items(v: &Value) -> Result<&Vec<Value>> {
+    v.as_array().ok_or_else(|| "云端清单异常".into())
+}
+pub fn bytes(resp: Response, max: u64) -> Result<Vec<u8>> {
+    let mut data = vec![];
+    resp.take(max + 1)
+        .read_to_end(&mut data)
+        .map_err(|_| UNAVAILABLE)?;
+    if data.len() as u64 > max {
+        return Err("云端记录过大".into());
+    }
+    Ok(data)
+}
+fn decode(req: RequestBuilder, probe: bool) -> Result<Value> {
+    let resp = req.send().map_err(|_| UNAVAILABLE)?;
+    let status = resp.status().as_u16();
+    if status == 401 {
+        return Err(EXPIRED.into());
+    }
+    if probe && status == 404 {
+        return Ok(Value::Null);
+    }
+    if status != 200 {
+        return Err(format!("服务响应异常（HTTP {status}）").into());
+    }
+    let mut data: Value =
+        serde_json::from_slice(&bytes(resp, MAX)?).map_err(|_| "服务返回的内容无法解析")?;
+    match data["code"].as_i64() {
+        Some(200) => Ok(data["data"].take()),
+        Some(401) => Err(EXPIRED.into()),
+        Some(403) => Err("当前账号没有操作权限".into()),
+        Some(404) if probe => Ok(Value::Null),
+        Some(1001) => Err("账号或密码不正确".into()),
+        Some(4091) => Err("网页端已更新，请先同步并比较版本".into()),
+        Some(n) => Err(format!("云端未接受请求（{n}）").into()),
+        _ => Err("无法识别服务响应".into()),
+    }
+}
+impl Cloud {
+    pub fn restore(auth: Credentials) -> Result<Self> {
+        Ok(Self {
+            auth,
+            http: client()?,
+        })
+    }
+    pub fn login(q: &Value) -> Result<Self> {
+        let account = string(&q["username"])?.trim();
+        let password = string(&q["password"])?;
+        if account.is_empty() || password.is_empty() {
+            return Err("请输入账号和密码".into());
+        }
+        let http = client()?;
+        let data = decode(
+            http.post(format!("{ORIGIN}/auth/login"))
+                .json(&json!({"account":account,"password":password})),
+            false,
+        )?;
+        let user = number(&data["user"]["id"])?;
+        let token = string(&data["token"])?.to_owned();
+        if user <= 0 || token.is_empty() {
+            return Err("登录响应无效".into());
+        }
+        let name = string(&data["user"]["username"])?.to_owned();
+        Ok(Self {
+            auth: Credentials { user, name, token },
+            http,
+        })
+    }
+    pub fn get(&self, path: &str) -> Result<Value> {
+        decode(self.request("GET", path)?, false)
+    }
+    pub fn request(&self, method: &str, path: &str) -> Result<RequestBuilder> {
+        if !path.starts_with('/') || path.contains("..") || path.contains("://") {
+            return Err("接口地址无效".into());
+        }
+        Ok(self
+            .http
+            .request(method.parse()?, format!("{ORIGIN}{path}"))
+            .bearer_auth(&self.auth.token))
+    }
+    pub fn send(&self, req: RequestBuilder) -> Result<Value> {
+        decode(req, false)
+    }
+    pub fn probe(&self) -> Result<Value> {
+        decode(self.request("GET", "/sync/v1/bootstrap")?, true)
+    }
+}
+
+#[cfg(test)]
+pub mod integration {
+    use super::*;
+    // Opt in explicitly. A random isolated account is reused via Windows DPAPI, never printed.
+    pub fn account() -> Result<Value> {
+        let home = PathBuf::from(std::env::var_os("XW_TEST_HOME").ok_or("需要隔离联调目录")?);
+        std::fs::create_dir_all(&home)?;
+        let path = home.join("account.dpapi");
+        if path.try_exists()? {
+            return Ok(serde_json::from_slice(&vault::protect(
+                &std::fs::read(path)?,
+                false,
+            )?)?);
+        }
+        let name = format!("xw_win_{}", &uuid().replace('-', "")[..11]);
+        let password = uuid().replace('-', "");
+        let input = json!({"username":name,"password":password});
+        let request = json!({"account":name,"username":"Windows 联调","password":password,"email":format!("{name}@example.invalid")});
+        decode(
+            client()?
+                .post(format!("{ORIGIN}/auth/register"))
+                .json(&request),
+            false,
+        )?;
+        vault::atomic(&path, &vault::protect(&serde_json::to_vec(&input)?, true)?)?;
+        Ok(input)
+    }
+    #[test]
+    #[ignore = "requires authorized live test account"]
+    fn live_https_protocol() -> Result<()> {
+        let cloud = Cloud::login(&account()?)?;
+        let profile = cloud.get("/user/profile")?;
+        assert_eq!(number(&profile["id"])?, cloud.auth.user);
+        println!("HTTPS login + profile OK");
+        println!(
+            "sync protocol probe: {:?}",
+            cloud.probe().map(|v| v["protocol"].clone())
+        );
+        let list = cloud.get("/note/list")?;
+        let rows = items(&list)?;
+        println!(
+            "notes {} folders {} types {}",
+            rows.len(),
+            items(&cloud.get("/folder/tree")?)?.len(),
+            items(&profile["noteTypes"]["items"])?.len()
+        );
+        if rows.is_empty() {
+            for title in ["Windows 联调 · 春日实验记录", "Windows 联调 · 明日清单"]
+            {
+                let d = json!({"title":title,"content":"室温 20 ℃，湿度 40%。\n\n## 实验记录\n\n薄荷新长出两片叶子。\n","noteType":1,"folderId":0,"tagNames":["联调"]});
+                cloud.send(cloud.request("POST", "/note")?.json(&d))?;
+            }
+        }
+        let list = cloud.get("/note/list")?;
+        assert!(items(&list)?.len() >= 2);
+        let id = number(&list[0]["id"])?;
+        let detail = cloud.get(&format!("/note/{id}"))?;
+        assert!(detail["content"].is_string());
+        println!(
+            "HTTPS notes OK, revision available {}",
+            detail["revision"].is_string()
+        );
+        Ok(())
+    }
+}

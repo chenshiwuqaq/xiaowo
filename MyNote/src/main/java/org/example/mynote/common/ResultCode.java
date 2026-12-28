@@ -78,6 +78,7 @@ public enum ResultCode {
     /**
      * 系统内部错误
      */
+    VERSION_CONFLICT(4091, "笔记版本冲突"),
     SYSTEM_ERROR(500, "服务开小差了，请稍后重试");
 
     private final Integer code;

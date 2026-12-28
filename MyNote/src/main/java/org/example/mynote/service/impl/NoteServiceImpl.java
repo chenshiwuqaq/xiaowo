@@ -80,6 +80,11 @@ import java.util.zip.ZipOutputStream;
  */
 @Service
 public class NoteServiceImpl implements NoteService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.example.mynote.service.SyncJournal journal;
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.transaction.support.TransactionTemplate transactions;
+
 
     @org.springframework.beans.factory.annotation.Autowired
     private org.example.mynote.plugin.PluginStore pluginStore;
@@ -232,9 +237,11 @@ public class NoteServiceImpl implements NoteService {
     @Transactional(rollbackFor = Exception.class)
     public NoteDetailVO create(NoteSaveDTO dto) {
         Long userId = UserContext.require();
+        journal.lock(userId);
         LocalDateTime now = LocalDateTime.now();
         String content = dto.getContent() == null ? "" : dto.getContent();
         NoteDO note = new NoteDO();
+        if (dto.getSyncUid() != null) note.setNoteUid(dto.getSyncUid());
         note.setUserId(userId);
         note.setFolderId(resolveFolderId(dto.getFolderId(), userId));
         note.setTitle(resolveTitle(dto.getTitle(), content));
@@ -248,8 +255,9 @@ public class NoteServiceImpl implements NoteService {
         note.setCreateTime(now);
         note.setUpdateTime(now);
         noteDAO.save(note);
+        journal.changed(note,"CREATE");
         // 新建即有内容时按当日书写量计入，否则主页热力图会把"新开一篇长文"漏掉
-        GrowthVO progress = recordWritingDelta(userId, note.getId(), note.getWordCount());
+        GrowthVO progress = dto.getSyncUid() != null ? null : recordWritingDelta(userId, note.getId(), note.getWordCount());
         if (dto.getTagNames() != null) {
             rebuildTags(note.getId(), dto.getTagNames(), userId);
         }
@@ -266,7 +274,7 @@ public class NoteServiceImpl implements NoteService {
     @Transactional(rollbackFor = Exception.class)
     public NoteDetailVO update(Long id, NoteUpdateDTO dto) {
         Long userId = UserContext.require();
-        NoteDO note = noteDAO.findLockedByIdAndUserId(id, userId);
+        NoteDO note = journal.check(userId,id,dto.getBaseRev());
         if (note == null || Boolean.TRUE.equals(note.getDeleted())) throw new BizException(ResultCode.NOT_FOUND);
         String newContent = dto.getContent() == null ? nvl(note.getContent()) : dto.getContent();
         if (Boolean.TRUE.equals(dto.getSnapshot())) {
@@ -287,8 +295,9 @@ public class NoteServiceImpl implements NoteService {
         }
         note.setUpdateTime(LocalDateTime.now());
         noteDAO.save(note);
+        journal.changed(note,"UPDATE");
         int delta = note.getWordCount() - oldWordCount;
-        GrowthVO progress = Constants.HISTORY_SOURCE_AI.equals(dto.getSnapshotSource()) ? null
+        GrowthVO progress = dto.getSyncUid() != null || Constants.HISTORY_SOURCE_AI.equals(dto.getSnapshotSource()) ? null
                 : recordWritingDelta(userId, note.getId(), delta);
         if (dto.getTagNames() != null) {
             rebuildTags(note.getId(), dto.getTagNames(), userId);
@@ -300,13 +309,14 @@ public class NoteServiceImpl implements NoteService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void delete(Long id) {
+    public void delete(Long id, Long baseRev) {
         Long userId = UserContext.require();
-        NoteDO note = requireNote(id, userId);
+        NoteDO note = journal.check(userId,id,baseRev);
         pluginStore.forgetNote(userId,note.getId());
         note.setDeleted(true);
         note.setDeleteTime(LocalDateTime.now());
         noteDAO.save(note);
+        journal.changed(note,"TRASH");
     }
 
     /**
@@ -314,9 +324,9 @@ public class NoteServiceImpl implements NoteService {
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void restore(Long id) {
+    public void restore(Long id, Long baseRev) {
         Long userId = UserContext.require();
-        NoteDO note = requireNote(id, userId);
+        NoteDO note = journal.check(userId,id,baseRev);
         note.setDeleted(false);
         note.setDeleteTime(null);
         Long folderId = note.getFolderId();
@@ -327,6 +337,7 @@ public class NoteServiceImpl implements NoteService {
             }
         }
         noteDAO.save(note);
+        journal.changed(note,"RESTORE");
     }
 
     /**
@@ -335,9 +346,9 @@ public class NoteServiceImpl implements NoteService {
      */
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public void permanent(Long id) {
+    public void permanent(Long id, Long baseRev) {
         Long userId = UserContext.require();
-        NoteDO note = requireNote(id, userId);
+        NoteDO note = journal.check(userId,id,baseRev);
         if (!Boolean.TRUE.equals(note.getDeleted())) {
             throw new BizException("请先将笔记移入回收站，再执行彻底删除");
         }
@@ -345,6 +356,7 @@ public class NoteServiceImpl implements NoteService {
         writingLogDAO.deleteByNoteId(id);
         noteHistoryDAO.deleteByNoteId(id);
         noteReferenceDAO.deleteByNoteId(id);
+        journal.changed(note,"DELETED");
         noteDAO.deleteById(id);
     }
 
@@ -352,20 +364,23 @@ public class NoteServiceImpl implements NoteService {
     @Transactional(rollbackFor = Exception.class)
     public void top(NoteTopDTO dto) {
         Long userId = UserContext.require();
-        NoteDO note = requireNote(dto.getId(), userId);
+        NoteDO note = journal.check(userId,dto.getId(),dto.getBaseRev());
         note.setTop(Boolean.TRUE.equals(dto.getTop()));
         note.setUpdateTime(LocalDateTime.now());
         noteDAO.save(note);
+        journal.changed(note,"TOP");
     }
 
     @Override
     @Transactional(rollbackFor = Exception.class)
     public void batchMove(BatchMoveDTO dto) {
         Long userId = UserContext.require();
+        journal.lock(userId);
         Long folderId = resolveFolderId(dto.getFolderId(), userId);
-        List<NoteDO> notes = requireOwnedNotes(dto.getIds(), userId);
+        List<NoteDO> notes = checkedBatch(dto.getIds(),dto.getRevisions(),userId);
         for (NoteDO note : notes) {
             note.setFolderId(folderId);
+            journal.changed(note,"MOVE");
         }
         noteDAO.saveAll(notes);
     }
@@ -374,12 +389,13 @@ public class NoteServiceImpl implements NoteService {
     @Transactional(rollbackFor = Exception.class)
     public void batchTrash(BatchIdsDTO dto) {
         Long userId = UserContext.require();
-        List<NoteDO> notes = requireOwnedNotes(dto.getIds(), userId);
+        List<NoteDO> notes = checkedBatch(dto.getIds(),dto.getRevisions(),userId);
         LocalDateTime now = LocalDateTime.now();
         for (NoteDO note : notes) {
             pluginStore.forgetNote(userId,note.getId());
             note.setDeleted(true);
             note.setDeleteTime(now);
+            journal.changed(note,"TRASH");
         }
         noteDAO.saveAll(notes);
     }
@@ -406,13 +422,14 @@ public class NoteServiceImpl implements NoteService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public NoteDetailVO restoreHistory(Long historyId) {
+    public NoteDetailVO restoreHistory(Long historyId, Long baseRev) {
         Long userId = UserContext.require();
+        journal.lock(userId);
         NoteHistoryDO historyDO = noteHistoryDAO.findFirstByIdAndUserId(historyId, userId);
         if (historyDO == null) {
             throw new BizException(ResultCode.NOT_FOUND);
         }
-        NoteDO note = requireNote(historyDO.getNoteId(), userId);
+        NoteDO note = journal.check(userId,historyDO.getNoteId(),baseRev);
         saveSnapshot(note, Constants.HISTORY_SOURCE_SAVE);
         String content = nvl(historyDO.getContent());
         note.setTitle(StringUtils.hasText(historyDO.getTitle()) ? historyDO.getTitle() : UNTITLED_TITLE);
@@ -421,6 +438,7 @@ public class NoteServiceImpl implements NoteService {
         note.setWordCount(WordCountUtil.count(content));
         note.setUpdateTime(LocalDateTime.now());
         noteDAO.save(note);
+        journal.changed(note,"RESTORE_HISTORY");
         return toDetailVO(note, loadTagMap(userId));
     }
 
@@ -451,7 +469,15 @@ public class NoteServiceImpl implements NoteService {
                 continue;
             }
             try {
-                String title = importOne(file, originalName, ext, targetFolder, noteType, userId);
+                int type = noteType;
+                String title = transactions.execute(status -> {
+                    try {
+                        journal.lock(userId);
+                        return importOne(file, originalName, ext, resolveFolderId(targetFolder,userId), type, userId);
+                    } catch (IOException e) {
+                        throw new UncheckedIOException(e);
+                    }
+                });
                 result.setSuccess(result.getSuccess() + 1);
                 result.getTitles().add(title);
             } catch (Exception e) {
@@ -530,6 +556,7 @@ public class NoteServiceImpl implements NoteService {
         note.setCreateTime(now);
         note.setUpdateTime(now);
         noteDAO.save(note);
+        journal.changed(note,"CREATE");
         NoteHistoryDO historyDO = new NoteHistoryDO();
         historyDO.setNoteId(note.getId());
         historyDO.setUserId(userId);
@@ -689,6 +716,14 @@ public class NoteServiceImpl implements NoteService {
      * 归属校验统一入口：不存在与不属于本用户都抛 NOT_FOUND，
      * 避免"404 与 403 的差异"泄露他人资源是否存在。
      */
+    private List<NoteDO> checkedBatch(List<Long> ids, Map<Long,Long> revisions, long user) {
+        return ids.stream().distinct().sorted().map(id -> {
+            var note = journal.check(user,id,revisions == null ? null : revisions.get(id));
+            if (Boolean.TRUE.equals(note.getDeleted())) throw new BizException(ResultCode.NOT_FOUND);
+            return note;
+        }).toList();
+    }
+
     private NoteDO requireNote(Long id, Long userId) {
         NoteDO note = id == null ? null : noteDAO.findFirstByIdAndUserId(id, userId);
         if (note == null) {
@@ -742,6 +777,8 @@ public class NoteServiceImpl implements NoteService {
 
     private void fillFromBrief(NoteVO vo, NoteDAO.NoteBrief brief, NoteTypes catalog) {
         vo.setId(brief.getId());
+        vo.setNoteUid(brief.getNoteUid());
+        vo.setRevision(String.valueOf(brief.getRevision()));
         vo.setTitle(brief.getTitle());
         vo.setSummary(brief.getSummary());
         vo.setFolderId(brief.getFolderId());
@@ -756,6 +793,8 @@ public class NoteServiceImpl implements NoteService {
     private NoteDetailVO toDetailVO(NoteDO note, Map<Long, TagDO> tagMap) {
         NoteDetailVO vo = new NoteDetailVO();
         vo.setId(note.getId());
+        vo.setNoteUid(note.getNoteUid());
+        vo.setRevision(String.valueOf(note.getRevision()));
         vo.setTitle(note.getTitle());
         vo.setSummary(note.getSummary());
         vo.setFolderId(note.getFolderId());

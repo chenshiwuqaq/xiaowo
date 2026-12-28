@@ -30,6 +30,8 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
      * @param userId 用户 id
      * @return 笔记
      */
+    NoteDO findFirstByNoteUidAndUserId(String noteUid, Long userId);
+
     NoteDO findFirstByIdAndUserId(Long id, Long userId);
 
     // 并发保存同一篇笔记时，从上一笔已提交的字数计算增量。
@@ -50,7 +52,7 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
     /**
      * 目录下的笔记列表，置顶优先、按更新时间倒序。不返回正文，避免列表接口拖长文本。
      */
-    @Query("select n.id as id, n.title as title, n.summary as summary, n.noteType as noteType, "
+    @Query("select n.id as id, n.noteUid as noteUid, n.revision as revision, n.title as title, n.summary as summary, n.noteType as noteType, "
             + "n.folderId as folderId, n.wordCount as wordCount, n.top as top, "
             + "n.createTime as createTime, n.updateTime as updateTime from NoteDO n "
             + "where n.userId = :userId and n.deleted = false and n.folderId = :folderId "
@@ -60,7 +62,7 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
     /**
      * 全部正常笔记的简要信息，供侧栏搜索与 AI 组装上下文使用。
      */
-    @Query("select n.id as id, n.title as title, n.summary as summary, n.noteType as noteType, "
+    @Query("select n.id as id, n.noteUid as noteUid, n.revision as revision, n.title as title, n.summary as summary, n.noteType as noteType, "
             + "n.folderId as folderId, n.wordCount as wordCount, n.top as top, "
             + "n.createTime as createTime, n.updateTime as updateTime from NoteDO n "
             + "where n.userId = :userId and n.deleted = false order by n.updateTime desc")
@@ -69,7 +71,7 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
     /**
      * 关键词检索：命中标题、摘要或正文，返回简要信息。
      */
-    @Query("select n.id as id, n.title as title, n.summary as summary, n.noteType as noteType, "
+    @Query("select n.id as id, n.noteUid as noteUid, n.revision as revision, n.title as title, n.summary as summary, n.noteType as noteType, "
             + "n.folderId as folderId, n.wordCount as wordCount, n.top as top, "
             + "n.createTime as createTime, n.updateTime as updateTime from NoteDO n "
             + "where n.userId = :userId and n.deleted = false "
@@ -81,7 +83,7 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
     /**
      * 回收站列表。
      */
-    @Query("select n.id as id, n.title as title, n.summary as summary, n.noteType as noteType, "
+    @Query("select n.id as id, n.noteUid as noteUid, n.revision as revision, n.title as title, n.summary as summary, n.noteType as noteType, "
             + "n.folderId as folderId, n.wordCount as wordCount, n.top as top, "
             + "n.createTime as createTime, n.deleteTime as updateTime from NoteDO n "
             + "where n.userId = :userId and n.deleted = true order by n.deleteTime desc")
@@ -104,7 +106,7 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
     /**
      * 最近更新的有效笔记，用于主页"继续写"卡片。
      */
-    @Query("select n.id as id, n.title as title, n.summary as summary, n.noteType as noteType, "
+    @Query("select n.id as id, n.noteUid as noteUid, n.revision as revision, n.title as title, n.summary as summary, n.noteType as noteType, "
             + "n.folderId as folderId, n.wordCount as wordCount, n.top as top, "
             + "n.createTime as createTime, n.updateTime as updateTime from NoteDO n "
             + "where n.userId = :userId and n.deleted = false order by n.updateTime desc")
@@ -141,6 +143,8 @@ public interface NoteDAO extends JpaRepository<NoteDO, Long> {
      * 笔记简要视图投影，列表类接口只取这些字段。
      */
     interface NoteBrief {
+        String getNoteUid();
+        Long getRevision();
         Long getId();
 
         String getTitle();

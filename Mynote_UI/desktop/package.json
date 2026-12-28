@@ -1,0 +1,15 @@
+{
+  "name": "xiaowo-desktop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vue-tsc -p tsconfig.json && vite build",
+    "test": "node --experimental-strip-types --test ../src/sync/*.test.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.8.0"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.8.0"
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "productName": "Xiaowo",
+  "version": "0.2.0",
+  "identifier": "cn.xiaowo.notes.preview",
+  "build": {
+    "frontendDist": "../desktop/dist",
+    "beforeBuildCommand": "npm --prefix desktop run build"
+  },
+  "app": {
+    "windows": [{
+      "title": "小窝笔记 · Windows 内测", "create": false,
+      "width": 1150, "height": 720, "minWidth": 880, "minHeight": 600, "center": true,
+      "dragDropEnabled": false, "devtools": false
+    }],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost 'self'; img-src 'self' http://xwasset.localhost blob: data:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; script-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'",
+      "capabilities": [{
+        "identifier": "workspace",
+        "windows": ["main"],
+        "permissions": ["core:event:allow-listen","core:event:allow-unlisten","core:window:allow-destroy"]
+      }]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "useLocalToolsDir": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "windows": {
+      "allowDowngrades": false,
+      "webviewInstallMode": { "type": "offlineInstaller" },
+      "nsis": { "installMode":"currentUser", "languages":["SimpChinese"], "compression":"zlib" }
+    }
+  }
+}

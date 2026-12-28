@@ -91,6 +91,8 @@ export interface Tag {
 
 /** 列表项（不含正文） */
 export interface NoteItem {
+  revision?: string
+  noteUid?: string
   id: number
   title: string
   summary?: string | null

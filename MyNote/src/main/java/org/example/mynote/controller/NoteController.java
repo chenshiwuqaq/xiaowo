@@ -112,8 +112,8 @@ public class NoteController {
      * @return 空数据
      */
     @DeleteMapping("/{id}")
-    public Result<Void> delete(@PathVariable("id") Long id) {
-        noteService.delete(id);
+    public Result<Void> delete(@PathVariable("id") Long id, @RequestParam(value="baseRev", required=false) Long baseRev) {
+        noteService.delete(id, baseRev);
         return Result.ok();
     }
 
@@ -124,8 +124,8 @@ public class NoteController {
      * @return 空数据
      */
     @PutMapping("/{id}/restore")
-    public Result<Void> restore(@PathVariable("id") Long id) {
-        noteService.restore(id);
+    public Result<Void> restore(@PathVariable("id") Long id, @RequestParam(value="baseRev", required=false) Long baseRev) {
+        noteService.restore(id, baseRev);
         return Result.ok();
     }
 
@@ -136,8 +136,8 @@ public class NoteController {
      * @return 空数据
      */
     @DeleteMapping("/{id}/permanent")
-    public Result<Void> permanent(@PathVariable("id") Long id) {
-        noteService.permanent(id);
+    public Result<Void> permanent(@PathVariable("id") Long id, @RequestParam(value="baseRev", required=false) Long baseRev) {
+        noteService.permanent(id, baseRev);
         return Result.ok();
     }
 
@@ -195,8 +195,8 @@ public class NoteController {
      * @return 回滚后的笔记详情
      */
     @PutMapping("/history/{historyId}/restore")
-    public Result<NoteDetailVO> restoreHistory(@PathVariable("historyId") Long historyId) {
-        return Result.ok(noteService.restoreHistory(historyId));
+    public Result<NoteDetailVO> restoreHistory(@PathVariable("historyId") Long historyId, @RequestParam(value="baseRev", required=false) Long baseRev) {
+        return Result.ok(noteService.restoreHistory(historyId, baseRev));
     }
 
     /**

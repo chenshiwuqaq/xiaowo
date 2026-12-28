@@ -135,17 +135,18 @@ export const noteApi = {
       noteType?: number
       tagNames?: string[]
       snapshot?: boolean
+      baseRev?: string
       snapshotSource?: string
     },
   ) => put<NoteDetail>(`/note/${id}`, data),
-  trashOne: (id: number) => del<void>(`/note/${id}`),
-  restore: (id: number) => put<void>(`/note/${id}/restore`),
-  permanent: (id: number) => del<void>(`/note/${id}/permanent`),
-  setTop: (data: { id: number; top: boolean }) => put<void>('/note/top', data),
-  batchMove: (data: { ids: number[]; folderId: number }) => put<void>('/note/batch-move', data),
-  batchTrash: (ids: number[]) => del<void>('/note/batch', { ids }),
+  trashOne: (id: number, baseRev?:string) => del<void>(`/note/${id}`, undefined, {baseRev}),
+  restore: (id: number, baseRev?:string) => put<void>(`/note/${id}/restore`,undefined,{params:{baseRev}}),
+  permanent: (id: number, baseRev?:string) => del<void>(`/note/${id}/permanent`,undefined,{baseRev}),
+  setTop: (data: { id: number; top: boolean; baseRev?:string }) => put<void>('/note/top', data),
+  batchMove: (data: { ids: number[]; folderId: number; revisions:Record<number,string> }) => put<void>('/note/batch-move', data),
+  batchTrash: (ids: number[], revisions:Record<number,string>) => del<void>('/note/batch', { ids, revisions }),
   history: (id: number) => get<NoteHistoryItem[]>(`/note/${id}/history`),
-  restoreHistory: (historyId: number) => put<NoteDetail>(`/note/history/${historyId}/restore`),
+  restoreHistory: (historyId: number, baseRev?:string) => put<NoteDetail>(`/note/history/${historyId}/restore`,undefined,{params:{baseRev}}),
   /** 导入 md/txt，可多文件 */
   importFiles: (files: File[], folderId: number, noteType?: number) => {
     const form = new FormData()
@@ -193,7 +194,7 @@ export const aiApi = {
     post<{ action: string; text: string; model: string }>('/ai/action', data, { timeout: 130000 }),
   rewrite: (data: { noteId: number; action: string; selection: string; instruction?: string }) =>
     post<RewritePreview>('/ai/rewrite', data, { timeout: 130000 }),
-  applyRewrite: (data: { noteId: number; original: string; revised: string; offset: number }) =>
+  applyRewrite: (data: { noteId: number; baseRev?:string; original: string; revised: string; offset: number }) =>
     post<NoteDetail>('/ai/apply-rewrite', data),
   knowledge: (noteId: number, selection?: string) =>
     get<KnowledgeResult>('/ai/knowledge', { noteId, selection: selection || undefined }),

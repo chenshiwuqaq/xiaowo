@@ -209,6 +209,7 @@ async function persist(manual: boolean) {
       tagNames: [...tagNamesRef.value],
       snapshot: true,
     })
+    if (!notes.dirty && notes.current && notes.current.content !== editorContent.value) syncFromCurrent()
     if (manual) ElMessage.success('已保存')
     return true
   } catch (error) {
@@ -251,6 +252,15 @@ function clearSelection() {
   selectedIds.value = new Set()
 }
 
+function revisions(ids:number[]) {
+  const result:Record<number,string> = {}
+  for(const id of ids){
+    const item=notes.current?.id===id?notes.current:notes.notes.find(n=>n.id===id)
+    if(!item?.revision)throw Error('列表已变化，请重新选择笔记')
+    result[id]=item.revision
+  }
+  return result
+}
 async function batchTrash() {
   const ids = [...selectedIds.value]
   if (!ids.length) return
@@ -264,7 +274,8 @@ async function batchTrash() {
     return
   }
   try {
-    await noteApi.batchTrash(ids)
+    if (!await flushChanges()) return
+    await noteApi.batchTrash(ids,revisions(ids))
     ElMessage.success('已收进回收站')
     clearSelection()
     if (notes.current && ids.includes(notes.current.id)) notes.closeNote()
@@ -278,7 +289,9 @@ async function batchMove(folderId: number) {
   const ids = [...selectedIds.value]
   if (!ids.length) return
   try {
-    await noteApi.batchMove({ ids, folderId })
+    if (!await flushChanges()) return
+    await noteApi.batchMove({ ids, folderId, revisions:revisions(ids) })
+    if (notes.current && ids.includes(notes.current.id) && !notes.dirty) await notes.openNote(notes.current.id)
     ElMessage.success('已移动')
     clearSelection()
     await Promise.all([notes.loadNotes(), notes.loadFolders()])
@@ -684,7 +697,7 @@ async function applyRewrite() {
   applying.value = true
   try {
     if (!await flushChanges()) return
-    const detail = await aiApi.applyRewrite({ noteId, offset, original: preview.original, revised: preview.revised })
+    const detail = await aiApi.applyRewrite({ noteId, baseRev:notes.current?.revision, offset, original: preview.original, revised: preview.revised })
     if (notes.current?.id !== noteId) return
     ElMessage.success('已覆盖正文')
     onApplied(detail)

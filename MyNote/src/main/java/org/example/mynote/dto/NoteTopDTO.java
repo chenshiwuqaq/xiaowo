@@ -15,6 +15,8 @@ public class NoteTopDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    private Long baseRev;
+
     /**
      * 笔记 id
      */

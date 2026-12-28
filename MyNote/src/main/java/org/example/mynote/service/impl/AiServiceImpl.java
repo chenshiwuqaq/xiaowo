@@ -69,6 +69,9 @@ import java.util.stream.Collectors;
  */
 @Service
 public class AiServiceImpl implements AiService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.example.mynote.service.SyncJournal journal;
+
 
     private static final Logger log = LoggerFactory.getLogger(AiServiceImpl.class);
 
@@ -265,7 +268,7 @@ public class AiServiceImpl implements AiService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public NoteDetailVO applyRewrite(Long userId, AiApplyDTO dto) {
-        NoteDO note = noteDAO.findFirstByIdAndUserId(dto.getNoteId(), userId);
+        NoteDO note = journal.check(userId,dto.getNoteId(),dto.getBaseRev());
         if (note == null) {
             throw new BizException(ResultCode.NOT_FOUND);
         }
@@ -284,6 +287,7 @@ public class AiServiceImpl implements AiService {
         String replaced = content.substring(0, loc[0]) + dto.getRevised()
                 + content.substring(loc[0] + loc[1]);
         NoteUpdateDTO update = new NoteUpdateDTO();
+        update.setBaseRev(note.getRevision());
         update.setTitle(note.getTitle());
         update.setContent(replaced);
         update.setSnapshot(true);

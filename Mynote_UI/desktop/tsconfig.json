@@ -1,0 +1,5 @@
+{
+  "extends":"../tsconfig.app.json",
+  "include":["../env.d.ts","*.ts","*.vue","../src/sync/*.ts"],
+  "compilerOptions":{"lib":["ES2023","DOM","DOM.Iterable","ES2022.Intl"],"tsBuildInfoFile":"./node_modules/.tmp/desktop.tsbuildinfo","noEmit":true}
+}

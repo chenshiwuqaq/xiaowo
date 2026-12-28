@@ -72,21 +72,21 @@ public interface NoteService {
      *
      * @param id 笔记 id
      */
-    void delete(Long id);
+    void delete(Long id, Long baseRev);
 
     /**
      * 从回收站恢复；原目录已删除时落到未分类。
      *
      * @param id 笔记 id
      */
-    void restore(Long id);
+    void restore(Long id, Long baseRev);
 
     /**
      * 彻底删除：物理删笔记并清理标签、书写日志、历史版本、文献关联。
      *
      * @param id 笔记 id
      */
-    void permanent(Long id);
+    void permanent(Long id, Long baseRev);
 
     /**
      * 置顶 / 取消置顶。
@@ -123,7 +123,7 @@ public interface NoteService {
      * @param historyId 历史版本 id
      * @return 回滚后的笔记详情
      */
-    NoteDetailVO restoreHistory(Long historyId);
+    NoteDetailVO restoreHistory(Long historyId, Long baseRev);
 
     /**
      * 批量导入文档（.md/.markdown/.txt），单文件失败不影响整批。

@@ -19,6 +19,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class NoteTypeService {
     private final UserDAO users;
+    private final SyncJournal journal;
     private final AccountPreferences account;
 
     public NoteTypes forUser(long userId) {
@@ -61,6 +62,7 @@ public class NoteTypeService {
         else items.set(items.indexOf(old), entry);
         var result = new NoteTypes(edit.makeDefault() ? number : catalog.defaultId(), items);
         account.saveNoteTypes(user, result);
+        journal.catalog(user.getId());
         return result;
     }
 }

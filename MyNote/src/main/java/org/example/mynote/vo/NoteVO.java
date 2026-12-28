@@ -22,6 +22,9 @@ public class NoteVO implements Serializable {
 
     private static final long serialVersionUID = 1L;
 
+    private String noteUid;
+    private String revision;
+
     /**
      * 笔记 id
      */
