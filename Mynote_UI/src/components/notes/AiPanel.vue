@@ -34,6 +34,7 @@ import { renderMarkdown } from '@/utils/markdown'
 
 const props = defineProps<{
   noteId: number | null
+  draftAction?: (label: string, instruction?: string) => Promise<string>
   pendingSave: boolean
   quickOpen: boolean
   reviewing: boolean
@@ -129,12 +130,13 @@ function explain(error: unknown): string {
 
 // ---------- 会话 ----------
 async function loadSessions() {
-  if (props.noteId == null) {
+  if (props.noteId == null && !props.draftAction) {
     sessions.value = []
     return
   }
   try {
-    sessions.value = await aiApi.sessions(props.noteId)
+    const list = await aiApi.sessions(props.noteId ?? undefined)
+    sessions.value = props.noteId == null ? list.filter(item => !item.noteId) : list
   } catch {
     sessions.value = []
   }
@@ -173,7 +175,7 @@ function newChat() {
 async function send() {
   const question = input.value.trim()
   if (!question || streaming.value) return
-  if (props.noteId == null) {
+  if (props.noteId == null && !props.draftAction) {
     ElMessage.warning('先打开一篇笔记，再来和助手聊')
     return
   }
@@ -186,7 +188,7 @@ async function send() {
   streaming.value = true
   try {
     const result = await streamChat(
-      { noteId: props.noteId, sessionId: sessionId.value, question },
+      { noteId: props.noteId ?? undefined, sessionId: sessionId.value, question },
       (delta: string) => {
         if(!task.signal.aborted) assistant.content += delta
       },task.signal,
@@ -204,7 +206,7 @@ async function send() {
 
 // ---------- 改写（润色/扩写/缩写） ----------
 async function doRewrite(action: 'polish' | 'expand' | 'shrink') {
-  if (props.noteId == null) {
+  if (props.noteId == null && !props.draftAction) {
     ElMessage.warning('先打开一篇笔记')
     return
   }
@@ -217,7 +219,9 @@ async function doRewrite(action: 'polish' | 'expand' | 'shrink') {
   busyRewrite.value = true
   emit('rewrite-start')
   try {
-    const preview = await aiApi.rewrite({ noteId: props.noteId, action, selection: props.selection })
+    const preview = props.noteId == null
+      ? { original: props.selection, revised: await props.draftAction!({ polish: '润色', expand: '扩写', shrink: '缩写' }[action]) }
+      : await aiApi.rewrite({ noteId: props.noteId, action, selection: props.selection })
     // 改写建议交给书写页在编辑器里内联展示，而不是堆在面板里
     if (revision === generation) emit('rewrite', preview, action)
   } catch (error) {
@@ -241,7 +245,7 @@ const ACTION_LABELS: Record<string, string> = {
 }
 
 async function doAction(action: string, instruction?: string) {
-  if (props.noteId == null) {
+  if (props.noteId == null && !props.draftAction) {
     ElMessage.warning('先打开一篇笔记')
     return
   }
@@ -250,7 +254,9 @@ async function doAction(action: string, instruction?: string) {
   actionText.value = null
   busyAction.value = action
   try {
-    const result = await aiApi.action({
+    const result = props.noteId == null
+      ? { text: await props.draftAction!(ACTION_LABELS[action] || action, instruction), model: undefined }
+      : await aiApi.action({
       noteId: props.noteId,
       action,
       instruction,
@@ -527,7 +533,7 @@ watch(input, () => nextTick(resizeInput))
 
 function openTools() {
   activeTab.value = 'tools'
-  if (!suggestions.value) void loadSuggestions()
+  if (!props.draftAction && !suggestions.value) void loadSuggestions()
 }
 
 function quickAction(key: string, instruction?: string) {
@@ -649,7 +655,7 @@ defineExpose({ setQuestion, quickAction })
           <div v-if="toolsError" class="ai__reason" role="alert">
             {{ toolsError }} <button type="button" class="btn btn--sm" @click="loadTools">重新加载</button>
           </div>
-          <p v-if="testingExtension && visibleTools.some(testing)" class="ai__reason">测试扩展时请选择合适的笔记，核对所需权限和联网内容后再执行。</p>
+          <p v-if="testingExtension && visibleTools.some(testing)" class="ai__reason">请核对插件权限和联网内容后再执行。</p>
           <section v-if="agentTools.length && configured" class="ai__section">
             <strong>委托写作助手</strong>
             <p class="ai__reason muted">模型将读取选区或正文并选择工具。结果会交给模型，文献检索可能联网。扩展发起的联网操作需另行确认。</p>
@@ -696,7 +702,7 @@ defineExpose({ setQuestion, quickAction })
             <div class="ai__section-head">
               <div class="ai__tool-title">
                 <strong>{{ tool.name }}</strong>
-                <span class="chip chip--dim">{{ testing(tool) ? '测试' : extension(tool) ? '扩展' : tool.origin === 'builtin' ? '内置' : '我的' }}</span>
+                <span class="chip chip--dim">{{ testing(tool) ? '试用' : extension(tool) ? '扩展' : tool.origin === 'builtin' ? '内置' : '我的' }}</span>
               </div>
               <button v-if="!extension(tool)" type="button" class="btn btn--sm btn--scene" :disabled="!!busyTool" @click="runTool(tool)">
                 {{ busyTool === tool.id ? '运行中…' : tool.outbound ? '预览发送' : '运行' }}

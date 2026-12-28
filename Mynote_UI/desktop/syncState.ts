@@ -19,8 +19,8 @@ export type ReviewItem = SyncInfo & { id: number; uid: string; rev: number; titl
 
 type Service = Pick<Status, 'protocol' | 'canPush' | 'writable' | 'online' | 'expired' | 'complete'>
 export function serviceLabel(s: Service) {
-  if (s.protocol === undefined) return s.online ? '模拟在线' : '模拟离线'
-  if (s.protocol === 0) return '兼容模式 · 网页原文未更新'
+  if (s.protocol === undefined) return '仅本机'
+  if (s.protocol === 0) return '修改仅存本机 · 网页原文未更新'
   if (s.protocol !== 1) return '等待核对服务能力'
   if (!s.canPush) return '服务暂未开放写入'
   if (!s.writable) return '本账号自动上传已关闭'
@@ -32,7 +32,7 @@ export function noteLabel(info: SyncInfo, s: Service, failed = false) {
   if (k === 'missing') return '云端清单缺失 · 待核对'
   if (k === 'incoming' || k === 'asset' || k === 'invalid') return kinds[k]
   if (!s.online || s.expired || failed) return '已存本机'
-  if (s.protocol === undefined) return k === 'downloaded' ? '已同步至模拟端' : '已存本机 · ' + kinds[k]
+  if (s.protocol === undefined) return k === 'downloaded' ? '已存本机' : '已存本机 · ' + kinds[k]
   if (k === 'downloaded') return '已下载'
   if (k === 'confirmed') return s.complete && s.protocol === 1 ? '已同步' : '已存本机'
   if (s.protocol === 0) return '已存本机 · 网页原文未更新'

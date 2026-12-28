@@ -110,7 +110,6 @@ export function useWorkspace() {
   const imports = ref<Imported[]>([]),
     destination = ref('0'),
     category = ref(1)
-  const remote = ref({ content: '', version: 0 })
   const conflicts = ref<Dispute[]>([]),
     choices = ref<Choice[]>([]),
     preview = ref<Fields>()
@@ -238,7 +237,6 @@ export function useWorkspace() {
     const s = await current.status()
     if (repo.value !== current) return
     status.value = s
-    document.documentElement.dataset.theme = s.prefs.dark ? 'dark' : 'light'
   }
   async function search() {
     const current = repo.value
@@ -628,7 +626,6 @@ export function useWorkspace() {
       archives.value = []
       choices.value = []
       preview.value = undefined
-      remote.value = { version: 0, content: '' }
       document.documentElement.dataset.theme = 'light'
     })
   }
@@ -729,20 +726,6 @@ export function useWorkspace() {
         message(result ? '已导出，缺少 ' + result + ' 个资源，见 assets/missing.txt' : '已导出到所选位置')
       }
     }, mode !== 'draft')
-  }
-  function simulate() {
-    return act(async () => {
-      remote.value = await call('simulate', { id: note.value!.id })
-      panel.value = 'remote'
-    })
-  }
-  function submitRemote() {
-    return act(async () => {
-      await call('simulate', { ...remote.value, id: note.value!.id })
-      panel.value = ''
-      if (status.value?.online) await transfer()
-      else message('模拟网页已保存，恢复连接时将比较版本')
-    })
   }
   function review() {
     return act(async () => {
@@ -952,7 +935,6 @@ export function useWorkspace() {
     imports,
     destination,
     category,
-    remote,
     conflicts,
     choices,
     preview,
@@ -973,8 +955,6 @@ export function useWorkspace() {
     pick,
     importDocs,
     exportDocs,
-    simulate,
-    submitRemote,
     review,
     choose,
     resolve,

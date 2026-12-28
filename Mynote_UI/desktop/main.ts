@@ -1,8 +1,10 @@
 import { createApp } from 'vue'
+import { createPinia } from 'pinia'
 import '../src/styles/tokens.css'
 import 'element-plus/dist/index.css'
 import '../src/styles/base.css'
 import './workspace.css'
+import './shell.css'
 import { tooltip } from '../src/directives/tooltip'
 import { createMemoryHistory, createRouter } from 'vue-router'
 const router = createRouter({
@@ -39,4 +41,9 @@ document.addEventListener(
   },
   true,
 )
-createApp(Workspace).use(router).directive('tooltip', tooltip).mount('#app')
+createApp(Workspace)
+  .provide('deviceThemeStorage', false)
+  .use(createPinia())
+  .use(router)
+  .directive('tooltip', tooltip)
+  .mount('#app')

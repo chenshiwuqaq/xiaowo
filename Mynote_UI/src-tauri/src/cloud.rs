@@ -78,7 +78,7 @@ pub fn run(c: &mut Connection, cloud: &Cloud, op: &str, q: &Value) -> Result<Val
             "overview" => {
                 let data = cloud.get("/home/overview")?;
                 let stats = json!({"updated":now(),"todayWords":number(&data["todayWords"])?,
-                    "dailyGoal":number(&data["dailyGoal"])?,"weather":data["weather"],
+                    "noteCount":data["noteCount"],"streakDays":data["streakDays"],"dailyGoal":number(&data["dailyGoal"])?,"weather":data["weather"],
                     "trend":items(&data["trend"])?,"wordCalendar":items(&data["wordCalendar"])?});
                 c.execute(
                     "INSERT OR REPLACE INTO home_cache VALUES(1,?)",

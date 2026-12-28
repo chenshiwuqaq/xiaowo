@@ -103,7 +103,7 @@ function date(value: string) {
           {{ installLabel }}
         </button>
         <RouterLink v-if="release.installed" class="btn btn--sm" :to="{ path: '/notes', query: { extension: release.id } }">
-          打开笔记测试
+          在笔记中试用
         </RouterLink>
         <button v-if="mode === 'mine'" type="button" class="btn btn--sm" :disabled="busy" @click="emit('action', 'publish', release)">
           {{ release.published ? '下架' : '公开发布' }}

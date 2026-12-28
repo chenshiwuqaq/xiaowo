@@ -1,4 +1,6 @@
 <script setup lang="ts">
+// Bundle the SVG sprite once. Vditor normally injects an inline script, blocked by the desktop CSP.
+import 'vditor/dist/js/icons/ant.js'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { editorControls } from '../src/components/notes/editorControls'
 import { shallowRef } from 'vue'
@@ -14,6 +16,7 @@ const props = defineProps<{
   content: string
   dark: boolean
   locked: boolean
+  online: boolean
   cloudId?: number
   title: string
   noteType: number
@@ -69,6 +72,7 @@ defineExpose({ capture, read, acknowledge, composingNow: () => composing || uplo
 onMounted(() => {
   editor = new Vditor(host.value!, {
     cdn: '/vditor',
+    icon: undefined,
     lang: 'zh_CN',
     mode: 'ir',
     height: '100%',
@@ -148,7 +152,7 @@ onBeforeUnmount(() => {
   >
     <div ref="host"></div>
     <WritingCompanion
-      v-if="instance && cloudId"
+      v-if="instance && online"
       :editor="instance"
       :note-id="cloudId"
       :note-type="noteType"

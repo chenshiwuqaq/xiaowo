@@ -240,8 +240,10 @@ fn offline_window() -> Result<()> {
             .initialization_script(r#"
               window.addEventListener('load',()=>{
                 const timer=setInterval(()=>{
+                  const nav=document.querySelectorAll('.rail button')[1]
+                  if(nav && !nav.hasAttribute('aria-current')){nav.click();return}
                   const body=document.querySelector('.editor .vditor-ir pre.vditor-reset[contenteditable=true]')
-                  if(!body?.innerText.includes('薄荷'))return
+                  if(!body?.offsetWidth || !body.innerText.includes('薄荷') || !document.querySelector('#vditor-icon-bold'))return
                   clearInterval(timer)
                   document.title='fixture-editable'
                   const field=document.querySelector('.title')

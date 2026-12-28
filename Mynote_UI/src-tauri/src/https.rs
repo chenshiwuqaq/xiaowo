@@ -81,7 +81,51 @@ fn decode(req: RequestBuilder, probe: bool) -> Result<Value> {
         _ => Err("无法识别服务响应".into()),
     }
 }
+pub fn profile_media(api: &Cloud, q: &Value) -> Result<Value> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let path = string(&q["path"])?;
+    if !regex::Regex::new(
+        r"^/upload/(avatar|image)/[0-9-]{6,10}/[a-f0-9-]{36}\.(png|jpeg|jpg|gif|webp)$",
+    )?
+    .is_match(path)
+    {
+        return Err("图片地址无效".into());
+    }
+    let profile = api.get("/user/profile")?;
+    if number(&profile["id"])? != api.auth.user
+        || (profile["avatar"] != path && profile["noteBg"] != path)
+    {
+        return Err("图片未关联本账号".into());
+    }
+    let origin = ORIGIN.strip_suffix("/api").ok_or("服务地址无效")?;
+    let resp = api
+        .http
+        .get(format!("{origin}{path}"))
+        .send()
+        .map_err(|_| UNAVAILABLE)?;
+    if !resp.status().is_success() {
+        return Err("图片暂不可用".into());
+    }
+    let mime = match path.rsplit('.').next() {
+        Some("png") => "png",
+        Some("gif") => "gif",
+        Some("webp") => "webp",
+        _ => "jpeg",
+    };
+    Ok(json!(format!(
+        "data:image/{mime};base64,{}",
+        STANDARD.encode(bytes(resp, 10 * 1024 * 1024)?)
+    )))
+}
+
 pub fn account_action(op: &str, q: &Value) -> Result<Value> {
+    if op == "check-account" {
+        let mut url = reqwest::Url::parse(&format!("{ORIGIN}/auth/check-account"))?;
+        url.query_pairs_mut()
+            .append_pair("account", string(&q["account"])?);
+        let result = decode(client()?.get(url), false)?;
+        return Ok(json!(result.as_bool().ok_or("账号检查失败")?));
+    }
     let path = match op {
         "register" => "/auth/register",
         "reset-password" => "/auth/reset-password",

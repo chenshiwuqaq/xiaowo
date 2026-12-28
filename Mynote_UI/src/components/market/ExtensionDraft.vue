@@ -63,7 +63,7 @@ async function submit() {
       endpoint.value = ''
       Object.assign(metadata, { id: '', name: '', description: '', version: '1.0.0' })
     }
-    ElMessage.success('已创建私有版本，可先安装测试，再公开发布')
+    ElMessage.success('已创建私有版本，可先安装试用，再公开发布')
     emit('saved')
   } catch (error) {
     ElMessage.error(error instanceof Error ? error.message : '创建失败')

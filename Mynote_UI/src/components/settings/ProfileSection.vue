@@ -43,7 +43,11 @@ const avatarPending = ref('')
 const fileInput = ref<HTMLInputElement | null>(null)
 
 const account = computed(() => userStore.profile?.account ?? '')
-const displayAvatar = computed(() => avatarTemp.value || avatarPending.value || userStore.profile?.avatar || '')
+const props=defineProps<{resolveImage?:(path:string)=>string}>()
+const displayAvatar = computed(() => {
+  const path=avatarTemp.value || avatarPending.value || userStore.profile?.avatar || ''
+  return props.resolveImage?props.resolveImage(path):path
+})
 
 function fillFromProfile() {
   const p = userStore.profile

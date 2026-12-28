@@ -80,16 +80,16 @@ async function connect(){
   <template v-if="mode==='connections'">
     <form class="card block" @submit.prevent="connect">
       <h2>个人 MCP 连接</h2>
-      <p class="muted">请使用部署端允许的服务地址。连接仅自己可见，测试时只请求工具清单。不要在地址中填写密钥。</p>
+      <p class="muted">请使用部署端允许的服务地址。连接仅自己可见，检查连接时只请求工具清单。不要在地址中填写密钥。</p>
       <div class="line">
         <input v-model.trim="name" class="field" required maxlength="100" placeholder="连接名称">
         <input v-model.trim="endpoint" class="field grow" type="url" required placeholder="https://example.com/mcp">
-        <button class="btn btn--primary" :disabled="busy">测试并保存</button>
+        <button class="btn btn--primary" :disabled="busy">连接并保存</button>
       </div>
     </form>
     <article v-for="c in connections" :key="c.id" class="card line">
       <div class="grow"><strong>{{c.name}}</strong><p class="muted">{{c.endpoint}}</p></div>
-      <button class="btn btn--sm" @click="testConnection(c)">测试连接</button>
+      <button class="btn btn--sm" @click="testConnection(c)">检查连接</button>
       <button class="btn btn--sm" @click="revoke(c)">撤销</button>
     </article>
     <h2>绑定已安装工具</h2>

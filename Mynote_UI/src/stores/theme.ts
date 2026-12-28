@@ -1,6 +1,6 @@
 import { clampFontSize, editorFont as resolveFont, type EditorFontKey } from '@/utils/editorFonts'
 import { defineStore } from 'pinia'
-import { computed, ref, watch } from 'vue'
+import { computed, ref, watch, inject } from 'vue'
 
 /** 可选装饰图案，与 styles/base.css 里的 .pattern-* 一一对应 */
 export type PatternKey = 'none' | 'dot' | 'grid' | 'star' | 'cloud' | 'ruled'
@@ -16,6 +16,8 @@ export type MascotKey = 'lantern' | 'bird' | 'nest' | 'none'
  * 本地 localStorage 保证首屏不闪，登录后再与后端 userSettings 双向同步。
  */
 export const useThemeStore = defineStore('theme', () => {
+  // Desktop stores preferences inside each encrypted workspace.
+  const deviceStorage = inject('deviceThemeStorage', true)
   const STORAGE_KEY = 'mynote_theme'
 
   /** 预设主色，命名沿用文档里的暖色系意象 */
@@ -52,6 +54,7 @@ export const useThemeStore = defineStore('theme', () => {
   const particle = ref<boolean>(true)
 
   function persist() {
+    if (!deviceStorage) return
     localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify({
@@ -166,7 +169,7 @@ export const useThemeStore = defineStore('theme', () => {
   watch([editorFont, fontSize], apply)
   watch([brand, mode, pattern, pageBg, customBgUrl, mascot, radius, particle], persist, { deep: true })
 
-  restore()
+  if (deviceStorage) restore()
   apply()
 
   return {

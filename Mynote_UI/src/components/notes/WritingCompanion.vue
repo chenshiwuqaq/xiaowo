@@ -9,7 +9,7 @@ import { caret, editorRange, insertPlain, surface, type Caret } from './editorPo
 
 const props = defineProps<{
   editor: Vditor
-  noteId: number
+  noteId?: number
   title: string
   noteType: number
   blocked: boolean
@@ -52,7 +52,7 @@ const events = new AbortController()
 const signal = events.signal
 
 function canPredict() {
-  return prefs.value.automatic && (props.configured || !!prefs.value.models.completion)
+  return !!props.noteId && prefs.value.automatic && (props.configured || !!prefs.value.models.completion)
 }
 function blocked() {
   return document.hidden || props.blocked || composing || dragging || !matchMedia('(pointer: fine)').matches
@@ -171,7 +171,7 @@ async function preview(text: string, pos: Caret) {
 
 async function predict(previous?: string) {
   const userId = user.profile?.id
-  if (!userId || !canPredict() || blocked() || request) return
+  if (!props.noteId || !userId || !canPredict() || blocked() || request) return
   const pos = current()
   if (!pos || (suggestion.value && !previous)) return
   const before = pos.before.slice(-1200)

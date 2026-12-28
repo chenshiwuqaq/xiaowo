@@ -213,7 +213,7 @@ function setSource(f:Field,source:string){
   </template>
   <details ref="resultBox" class="box" :open="!!preview"><summary>{{flow?'试运行 · 仅使用模拟选区':'模型输入预览 · 示例选区'}}</summary>
     <textarea v-model="test" class="field" rows="4"></textarea>
-    <pre>{{flow?preview||'选择步骤试运行。模型和外部服务请保存后在笔记中测试。':modelPreview}}</pre>
+    <pre>{{flow?preview||'选择步骤试运行。模型和外部服务请保存后在笔记中试用。':modelPreview}}</pre>
   </details>
   <div class="row"><strong class="grow">对其他插件开放</strong><button type="button" class="btn btn--sm" @click="output">＋ 声明结果</button></div>
   <div v-for="(f,i) in spec.outputs" :key="f.key" class="box">

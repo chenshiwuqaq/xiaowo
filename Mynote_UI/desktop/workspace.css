@@ -184,8 +184,7 @@ footer,
   color: var(--ink-3);
   font-size: 13px;
 }
-.card small,
-.eyebrow {
+.card small {
   color: var(--brand-text);
 }
 footer {
@@ -335,22 +334,6 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.welcome {
-  height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8vw;
-  background: radial-gradient(circle at 20% 80%, var(--brand-soft), transparent 55%);
-}
-.intro p {
-  color: var(--ink-2);
-  line-height: 2;
-  margin-bottom: 26px;
-}
-.intro button {
-  margin-right: 10px;
-}
 .signin {
   display: grid;
   gap: 15px;
@@ -373,19 +356,6 @@ pre {
 .signin button.primary {
   margin: 0;
 }
-.signin small,
-.demo {
-  color: var(--ink-2);
-  font-size: 12px;
-}
-.demo {
-  margin-top: 22px;
-  border-top: 1px solid var(--paper-line);
-  padding-top: 16px;
-}
-.demo summary {
-  margin-bottom: 10px;
-}
 .cloudbar {
   display: flex;
   align-items: center;
@@ -401,63 +371,9 @@ pre {
   font-weight: 600;
   flex-shrink: 0;
 }
-aside footer button:first-child {
-  max-width: 72%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .modal {
   overflow-wrap: anywhere;
 }
-.eyebrow {
-  display: block;
-  letter-spacing: 2px;
-  font-size: 12px;
-  margin-bottom: 16px;
-}
-.window {
-  width: clamp(260px, 28vw, 385px);
-  aspect-ratio: 4/5;
-  position: relative;
-  overflow: hidden;
-  border: 12px solid #fffaf1;
-  outline: 1px solid #dac1a9;
-  box-shadow: 0 24px 65px #6e382022;
-  border-radius: 200px 200px 10px 10px;
-  background: linear-gradient(#edb089, #fce0bc 54%, #f9dcad);
-}
-.sun {
-  position: absolute;
-  top: 25%;
-  right: 25%;
-  width: 24%;
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background: #fff6ce;
-  box-shadow: 0 0 55px #fff4c7;
-}
-.hill {
-  position: absolute;
-  inset: 52% -60% -50% -14%;
-  transform: rotate(-21deg);
-  background: #c38867;
-  border-radius: 45%;
-}
-.hill.front {
-  inset: 65% -35% -28% -48%;
-  transform: rotate(26deg);
-  background: #894934;
-}
-.window:after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background:
-    linear-gradient(90deg, transparent 49%, #fffaf1 49% 51%, transparent 51%),
-    linear-gradient(transparent 43%, #fffaf1 43% 45%, transparent 45%);
-}
-
 .queue-filter,
 .batch-bar {
   background: var(--paper-surface);
@@ -522,13 +438,6 @@ article footer,
   text-decoration: line-through;
 }
 
-.sections {
-  font-size: 13px;
-  gap: 0;
-}
-.sections button {
-  padding: 3px 7px;
-}
 @media (max-height: 650px) {
   aside {
     gap: 5px;
@@ -556,29 +465,10 @@ article footer,
 .shared {
   clear: both;
 }
-.welcome {
-  overflow: auto;
-  align-items:safe center;
-  padding:20px 0;
-}
 .editor {
   position: relative;
 }
 .editor[class*='pattern-'] .vditor,
 .editor[class*='pattern-'] .vditor-ir {
   background: transparent;
-}
-
-.drawer {
-  justify-items: end;
-  background: #231c1828;
-}
-.drawer .modal {
-  width: min(610px, 90vw);
-  height: 100vh;
-  max-height: 100vh;
-  border-radius: 12px 0 0 12px;
-}
-.drawer .writer {
-  height: calc(100vh - 90px);
 }

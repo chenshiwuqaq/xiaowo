@@ -26,6 +26,9 @@ export type Brief = Pick<Note, 'id' | 'rev' | 'uid' | 'sync'> & {
   conflict: boolean
 }
 export type Preferences = {
+  radius?: number
+  mascot?: import('../src/stores/theme').MascotKey
+  particle?: boolean
   brand?: string
   background?: string
   dark?: boolean
@@ -76,9 +79,6 @@ export type Status = {
 }
 export type Imported = { name: string; title: string; content: string; error?: string; done?: boolean }
 
-export function openRegistration() {
-  return invoke('workspace', { op: 'web', session: '', q: { page: 'login' } })
-}
 export async function connect(account?: number, credentials?: Credentials) {
   const auth = await invoke<{ session: string; account: number } | null>('workspace', {
     op: account ? 'login' : 'resume',

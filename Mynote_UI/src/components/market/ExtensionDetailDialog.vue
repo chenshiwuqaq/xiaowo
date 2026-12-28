@@ -170,7 +170,7 @@ async function removeComment(comment: ExtensionComment) {
           <pre style="white-space:pre-wrap">{{JSON.stringify(t.inputSchema,null,2)}}</pre>
           <template v-if="release.mine&&release.manifest.runtime==='js'">
             <textarea v-model="mockArgs" class="field" aria-label="模拟参数 JSON"></textarea>
-            <button type="button" class="btn btn--sm" @click="simulate(release,t.name)">模拟测试</button>
+            <button type="button" class="btn btn--sm" @click="simulate(release,t.name)">试运行</button>
             <pre style="white-space:pre-wrap">{{output}}</pre>
           </template>
         </details>

@@ -1,16 +1,20 @@
 import { Channel, invoke } from '@tauri-apps/api/core'
-import { reactive } from 'vue'
+import { shallowRef, reactive } from 'vue'
 import type { DesktopRepository } from './repository'
-import type { UserProfile } from '../src/api/types'
+import type { UserProfile, Growth } from '../src/api/types'
 import { aiPreferences } from '../src/utils/aiPreferences'
 
 let owner: DesktopRepository | null = null
 let automatic = false
 export function bindAccount(repo: DesktopRepository | null) {
+  outgoing.value?.decide(false)
   owner = repo
   snapshot = undefined
   automatic = false
   account.profile = null
+  account.growth = null
+  account.growthError = ''
+  account.media = {}
 }
 function current() {
   if (owner?.account !== 3) throw Error('请先登录云端账号')
@@ -24,7 +28,8 @@ export function getCode(e: unknown) {
   return Number(/（(\d+)）/.exec(String(e))?.[1] || 0)
 }
 type Options = { params?: unknown; signal?: AbortSignal }
-function confirmSend(url: string, payload: unknown) {
+export const outgoing = shallowRef<{ text: string; decide: (send: boolean) => void }>()
+async function confirmSend(url: string, payload: unknown, signal?: AbortSignal) {
   const details =
     JSON.stringify(
       payload,
@@ -32,11 +37,42 @@ function confirmSend(url: string, payload: unknown) {
         /api.?key|secret|password|token|authorization|ticket|confirmation/i.test(key) ? '已隐藏' : value,
       2,
     ) || ''
+  const scope = (payload as { noteId?: number } | undefined)?.noteId ? '服务可读取当前笔记的云端正文。' : ''
+  const text = scope + '模型或外部服务可能计费。'
+  if (
+    url.startsWith('/ai/') &&
+    document.querySelector('.writer') &&
+    url !== '/ai/config/test' &&
+    !url.startsWith('/ai/diagram')
+  ) {
+    if (outgoing.value) throw Error('请先处理上一个请求')
+    const data = payload as { question?: string; action?: string; selection?: string; instruction?: string }
+    const content =
+      url === '/ai/chat/stream'
+        ? data.question
+        : url === '/ai/rewrite' || url === '/ai/action'
+          ? data.instruction || data.selection || '将使用云端正文'
+          : details
+    await new Promise<void>((resolve, reject) => {
+      function cancel() {
+        decide(false)
+      }
+      function decide(send: boolean) {
+        signal?.removeEventListener('abort', cancel)
+        outgoing.value = undefined
+        if (send) resolve()
+        else reject(Error('已取消请求'))
+      }
+      signal?.addEventListener('abort', cancel, { once: true })
+      outgoing.value = { text: text + '\n\n' + (content || ''), decide }
+    })
+    return
+  }
   if (
     !window.confirm(
       '确认发出在线请求？\n' +
-        url +
-        '\n包含笔记编号时服务可读取对应云端正文。模型或外部服务可能计费，发送后无法撤回。\n' +
+        text +
+        '\n' +
         details.slice(0, 1600) +
         (details.length > 1600 ? '\n… 共 ' + details.length + ' 字符' : ''),
     )
@@ -44,6 +80,13 @@ function confirmSend(url: string, payload: unknown) {
     throw Error('已取消请求')
 }
 async function request<T>(method: string, url: string, data?: unknown, extra: Options = {}): Promise<T> {
+  if (
+    !owner &&
+    ((url === '/auth/check-account' && method === 'GET') ||
+      (url === '/auth/reset-password' && method === 'POST'))
+  ) {
+    return invoke<T>('workspace', { op: url.slice(6), session: '', q: data || extra.params })
+  }
   const repo = current()
   check(repo, extra.signal)
   if (url === '/ai/completion' && !automatic) throw Error('本机未启用自动联想')
@@ -53,7 +96,7 @@ async function request<T>(method: string, url: string, data?: unknown, extra: Op
     ) ||
     (method !== 'GET' && (/^\/(market|extensions)(\/|$)/.test(url) || url === '/ai/tools/mine'))
   ) {
-    confirmSend(url, data instanceof FormData ? '上传所选插件包' : (data ?? extra.params))
+    await confirmSend(url, data instanceof FormData ? '上传所选插件包' : (data ?? extra.params), extra.signal)
   }
   if (data instanceof FormData) {
     const file = data.get('file')
@@ -64,10 +107,17 @@ async function request<T>(method: string, url: string, data?: unknown, extra: Op
       reader.onload = () => resolve(String(reader.result).split(',')[1]!)
       reader.readAsDataURL(file)
     })
-    data = { bytes, mime: file.type }
+    data = { bytes, mime: file.type, type: data.get('type') }
   }
   check(repo, extra.signal)
-  const answer = await repo.call<T>('service', { method, url, data, params: extra.params })
+  const answer = await repo.call<T>('service', { method, url, data, params: extra.params }).catch((e) => {
+    throw Error(String(e))
+  })
+  if (url === '/file/upload' && repo === owner) {
+    const uploaded = answer as { url: string }
+    const file = data as { mime: string; bytes: string }
+    account.media[uploaded.url] = 'data:' + file.mime + ';base64,' + file.bytes
+  }
   check(repo, extra.signal)
   return answer
 }
@@ -88,7 +138,8 @@ export async function streamChat(
 ) {
   const repo = current()
   check(repo, signal)
-  confirmSend('/ai/chat/stream', payload)
+  await confirmSend('/ai/chat/stream', payload, signal)
+  check(repo, signal)
   const channel = new Channel<{ delta?: string; sessionId?: number }>()
   let text = '',
     sessionId = payload.sessionId || undefined
@@ -144,12 +195,73 @@ export function sameProfile(a: UserProfile, b: UserProfile) {
   return JSON.stringify(fields(a)) === JSON.stringify(fields(b))
 }
 let snapshot: UserProfile | undefined
+let signIn: (username: string, password: string) => Promise<void>
+export function configureAuth(handler: typeof signIn) {
+  signIn = handler
+}
+async function authenticate(username: string, password: string, registration?: unknown) {
+  if (account.loading || owner) return
+  account.loading = true
+  try {
+    if (registration) await invoke('workspace', { op: 'register', session: '', q: registration })
+    await signIn(username, password)
+  } catch (e) {
+    throw Error(String(e))
+  } finally {
+    account.loading = false
+  }
+}
+function loadMedia(p: UserProfile) {
+  for (const path of [p.avatar, p.noteBg]) {
+    if (!path?.startsWith('/upload/') || account.media[path]) continue
+    const r = current()
+    void r
+      .call<string>('profileMedia', { path })
+      .then((image) => {
+        if (owner === r && [account.profile?.avatar, account.profile?.noteBg].includes(path))
+          account.media[path] = image
+      })
+      .catch(() => {})
+  }
+}
+export const mediaUrl = (path: string) => account.media[path] || ''
+
 export const account = reactive({
+  loading: false,
+  login: (username: string, password: string) => authenticate(username, password),
+  register: (data: { account: string; password: string }) => authenticate(data.account, data.password, data),
+  media: {} as Record<string, string>,
   profile: null as UserProfile | null,
+  growth: null as Growth | null,
+  growthError: '',
+  get equippedTitle(): string {
+    return this.growth?.customTitle || this.growth?.ranks?.[(this.growth?.equipped ?? 1) - 1]?.title || ''
+  },
+  applyGrowth(g: Growth) {
+    this.growth = g
+    this.growthError = ''
+  },
+  async refreshGrowth() {
+    try {
+      account.applyGrowth(await get<Growth>('/user/growth'))
+    } catch (e) {
+      account.growthError = String(e)
+    }
+  },
+  changePassword(oldPassword: string, newPassword: string) {
+    return put('/user/password', { oldPassword, newPassword })
+  },
+  async updateProfile(patch: Record<string, unknown>) {
+    const old = snapshot
+    if (!old || !sameProfile(old, await get<UserProfile>('/user/profile')))
+      throw Error('网页资料已变化，请重新加载后核对')
+    return this.saveProfile(old, patch)
+  },
   async fetchProfile() {
     const p = await get<UserProfile>('/user/profile')
     snapshot = p
     setProfile(p)
+    loadMedia(p)
     return p
   },
   async saveProfile(p: UserProfile, patch: Record<string, unknown>) {
@@ -162,12 +274,23 @@ export const account = reactive({
     const before = snapshot
     const p = await get<UserProfile>('/user/profile')
     if (!before || !sameProfile(before, p)) throw Error('网页偏好已变化，请重新加载后比较')
+    const allow = patch.aiAutomatic === true
+    if (
+      allow &&
+      !automatic &&
+      !confirm('启用后，停笔时将发送标题和光标附近文字给模型，可能产生费用。确认启用自动联想？')
+    )
+      throw Error('已取消开启自动联想')
+    if (!automatic && patch.aiAutomatic === false && aiPreferences(p.aiFeatureMap).automatic)
+      delete patch.aiAutomatic
     snapshot = await put<UserProfile>('/user/settings', {
       ...settings(p),
       ...patch,
       expectedVersion: version(before),
     })
-    setProfile(snapshot)
+    setProfile(snapshot, allow || automatic)
+    if (!patch.featureModels)
+      window.dispatchEvent(new CustomEvent('saved-appearance', { detail: settings(snapshot) }))
     return snapshot
   },
 })

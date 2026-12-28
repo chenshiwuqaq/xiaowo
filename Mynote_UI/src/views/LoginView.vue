@@ -183,7 +183,7 @@ function validate(): boolean {
 function describeError(error: unknown): string {
   const code = getCode(error)
   if (code === AUTH_CODE.WRONG_CREDENTIALS) {
-    return '账号或密码不正确。想先看看？点下面的演示账号'
+    return '账号或密码不正确，请重新输入'
   }
   if (code === AUTH_CODE.ACCOUNT_EXISTS) {
     fieldErrors.account = '账号已存在，换一个吧'
@@ -468,6 +468,7 @@ function toggleLamp() {
 <!--          <button type="button" class="btn btn&#45;&#45;sm" @click="useDemo">用演示账号直接进屋</button>-->
 <!--          <p class="muted">演示账号 chenjie / 123456 —— 点一下自动登录，先看看屋里的样子</p>-->
 <!--        </div>-->
+        <slot name="local" />
       </form>
     </section>
   </div>

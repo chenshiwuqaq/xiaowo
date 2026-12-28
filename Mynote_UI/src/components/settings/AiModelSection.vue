@@ -259,7 +259,7 @@ async function testForm() {
   try {
     const result = await aiConfigApi.test(payload)
     testResult.value = { ...result, label: modelName }
-    say(result.ok ? 'ok' : 'err', result.ok ? '连通测试成功' : `连通测试没通过：${result.message || '见下方详情'}`)
+    say(result.ok ? 'ok' : 'err', result.ok ? '连接成功' : `连接失败：${result.message || '见下方详情'}`)
   } catch (error) {
     testResult.value = { ok: false, message: explain(error), label: modelName }
     say('err', explain(error))
@@ -270,7 +270,7 @@ async function testForm() {
 
 async function testRow(cfg: AiConfig) {
   if (cfg.id == null) {
-    say('err', '这条配置缺少 ID，无法单独测试')
+    say('err', '这条配置缺少 ID，无法检查连接')
     return
   }
   testingRowId.value = cfg.id
@@ -380,7 +380,7 @@ function keyText(cfg: AiConfig): string {
           </div>
           <div class="cfg__ops">
             <button type="button" class="btn btn--sm" :disabled="testingRowId === cfg.id" @click="testRow(cfg)">
-              {{ testingRowId === cfg.id ? '测试中…' : '测试连通' }}
+              {{ testingRowId === cfg.id ? '连接中…' : '检查连接' }}
             </button>
             <button
               type="button"
@@ -467,7 +467,7 @@ function keyText(cfg: AiConfig): string {
       <div class="sec__foot">
         <button type="button" class="btn btn--ghost" @click="closeForm">取消</button>
         <button type="button" class="btn" :disabled="testing" @click="testForm">
-          {{ testing ? '测试中…' : '测试连通' }}
+          {{ testing ? '连接中…' : '检查连接' }}
         </button>
         <button type="submit" class="btn btn--primary" :disabled="saving">
           {{ saving ? '保存中…' : '保存' }}

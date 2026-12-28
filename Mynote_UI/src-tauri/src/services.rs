@@ -69,7 +69,8 @@ fn allowed(method: &str, path: &str) -> bool {
     match (method, parts.join("/").as_str()) {
         (
             "GET",
-            "auth/providers"
+            "user/growth"
+            | "auth/providers"
             | "user/profile"
             | "diagram/list"
             | "diagram/#"
@@ -128,7 +129,8 @@ fn allowed(method: &str, path: &str) -> bool {
         ) => true,
         (
             "PUT",
-            "user/profile"
+            "user/growth/title"
+            | "user/profile"
             | "user/password"
             | "user/settings"
             | "user/guide"
@@ -204,6 +206,7 @@ pub fn request(api: &Cloud, q: &Value) -> Result<Value> {
             match data["mime"].as_str() {
                 Some("image/png") => ("avatar.png", "image/png"),
                 Some("image/jpeg") => ("avatar.jpg", "image/jpeg"),
+                Some("image/gif") => ("profile.gif", "image/gif"),
                 Some("image/webp") => ("avatar.webp", "image/webp"),
                 _ => return Err("请选择 PNG、JPEG 或 WebP 头像".into()),
             }
@@ -217,7 +220,14 @@ pub fn request(api: &Cloud, q: &Value) -> Result<Value> {
                 .mime_str(mime)?,
         );
         if path == "/file/upload" {
-            form = form.text("type", "avatar")
+            form = form.text(
+                "type",
+                if data["type"] == "image" {
+                    "image"
+                } else {
+                    "avatar"
+                },
+            )
         }
         req = req.multipart(form);
     } else if !data.is_null() {

@@ -36,12 +36,15 @@ function fixture() {
     uid: String(i + 1),
     serverId: 900 + i,
     rev: 1,
-    title: '同名' + i,
+    title: ['初冬散步随记', '收集一些小小的灵感', '十二月阅读清单'][i] || '随笔' + i,
+    modified: Date.now() - i * 86400000,
     fields: { ...fields },
     cloud: 1,
     sync: { kind: 'downloaded', copies: null },
   }))
   const status = {
+    name: '小禾',
+    conflicts: 0,
     online: false,
     protocol: 0,
     canPush: false,
@@ -54,7 +57,7 @@ function fixture() {
   const requests = []
   const profile = {
     id: 81,
-    username: '测试者',
+    username: '小禾',
     account: 'fixture',
     email: 'a@example.invalid',
     guideStep: 0,
@@ -86,9 +89,16 @@ function fixture() {
       if (cmd === 'plugin:window|destroy') destroyed = true
       if (cmd !== 'workspace') return 1
       q = JSON.parse(JSON.stringify(q ?? {}))
+      if (op === 'localSpaces') return []
       if (op === 'resume') return { account: 3, session: 'fixture' }
       if (op === 'deskCache') return q.data ? (cache[q.name] = q.data) : cache[q.name]
       if (op === 'logout') return
+      if (['register', 'check-account', 'reset-password', 'login'].includes(op)) {
+        requests.push({ op, q })
+        if (op === 'check-account') return true
+        if (op === 'login') return { account: 3, session: 'fixture' }
+        return
+      }
       if (op === 'online') {
         status.online = q.online
         return
@@ -100,6 +110,9 @@ function fixture() {
       }
       if (op === 'service') {
         requests.push(q)
+        if (q.url === '/user/settings') Object.assign(profile, q.data)
+        if (q.url === '/user/settings') return structuredClone(profile)
+        if (q.url === '/ai/rewrite') return { original: q.data.selection, revised: '清新薄荷' }
         if (q.url === '/user/profile') return structuredClone(profile)
         if (q.url === '/ai/status') return { configured: true, model: 'fixture' }
         if (q.url === '/ai/tools')
@@ -118,7 +131,8 @@ function fixture() {
       }
       if (op === 'status') return structuredClone(status)
       if (op === 'list') return structuredClone(notes.slice(q.offset, q.offset + 51))
-      if (op === 'home') return { recent: notes.slice(0, 3), pinned: [], estimate: 8, stats: null }
+      if (op === 'home')
+        return { recent: notes.slice(0, 3), pinned: notes.slice(1, 2), estimate: 8, stats: null }
       if (op === 'get') return structuredClone(notes[q.id - 1])
       if (op === 'save') {
         if (q.source === 'ai') inserted = q
@@ -132,11 +146,28 @@ function fixture() {
   }
   window.addEventListener('load', async () => {
     const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+    const shot = new URL(location.href).searchParams.get('shot')
+    const stop = (page) => {
+      if (shot !== page) return false
+      document.title = JSON.stringify({ checks: { preview: true }, failures })
+      return true
+    }
     const check = (selector) => !!document.querySelector('.editor ' + selector)
     const click = (label) =>
-      [...document.querySelectorAll('aside button')].find((b) => b.innerText.trim() === label).click()
+      [...document.querySelectorAll('.rail button,aside button')]
+        .find((b) => b.innerText.trim() === label)
+        .click()
+    for (let i = 0; i < 120 && !document.querySelector('.home .row'); i++) await wait(50)
+    if (stop('home')) return
+    const homePage =
+      !!document.querySelector('.home') &&
+      !document.querySelector('.overlay') &&
+      document.querySelectorAll('.rail button:not(.sign-out)').length === 4
+    click('笔记')
+    await wait(150)
     for (let i = 0; i < 100 && !check('.language-mermaid svg'); i++) await wait(60)
     const checks = {
+      homePage,
       table: check('table'),
       math: check('.katex'),
       code: check('.language-js'),
@@ -171,10 +202,12 @@ function fixture() {
     await wait(100)
     checks.empty =
       document.querySelectorAll('.card').length === 1 && !document.querySelector('.card[aria-pressed="true"]')
+    click('退出多选')
+    await wait(80)
     click('首页')
     await wait(100)
-    checks.offlineHome = document.querySelector('.modal')?.innerText.includes('最近在写') === true
-    document.querySelector('.modal .sides button')?.click()
+    checks.offlineHome = document.querySelector('.home')?.innerText.includes('最近在写') === true
+    document.querySelector('.home .row')?.click()
     await wait(100)
     checks.reopen =
       !document.querySelector('.modal') && document.querySelector('.title')?.value === '离线实验'
@@ -185,12 +218,19 @@ function fixture() {
       }
       throw Error('未出现 ' + String(get).slice(0, 80))
     }
-    const button = (name, selector = '.modal button') =>
+    const button = (name, selector = '.modal button,.writer button,.settings button') =>
       [...document.querySelectorAll(selector)].find((b) => b.innerText.trim() === name)
     const tap = async (name, selector) => {
       const b = await until(() => button(name, selector))
+      if (b.disabled) throw Error('disabled ' + name)
       b.click()
       await wait(100)
+      const confirm = button('确认发送', '.outgoing button')
+      if (confirm) {
+        reviewed = document.querySelector('.outgoing pre').innerText
+        confirm.click()
+        await wait(100)
+      }
     }
     const close = async () => {
       document.querySelector('.modal .close').click()
@@ -198,38 +238,50 @@ function fixture() {
     }
     try {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true }))
+      await wait(80)
       checks.searchKey = document.activeElement?.type === 'search'
       click('设置')
-      await tap('回看入门引导')
+      await tap('入门引导')
       await tap('下一步')
       checks.guide = document.querySelector('.modal').innerText.includes('选择笔记类型')
       await tap('上一步')
       await tap('跳过')
       checks.noProgressWrite = requests.length === 0
       click('设置')
+      await tap('本机与同步')
       await tap('逻辑图库')
       await tap('合成图 · 已缓存')
       await until(() => document.querySelector('.modal img')?.naturalWidth)
       checks.offlineGraph = requests.length === 0
       await close()
+      await tap('笔记', '.rail button')
       document.querySelector('article .paused').click()
       await until(() => document.querySelector('article .connected'))
       await wait(250)
       checks.noPaidCalls = !requests.some((r) => r.method !== 'GET')
       click('设置')
-      await tap('账号资料与同步偏好')
-      await until(() => document.querySelector('.modal legend'))
-      checks.account = document.querySelector('.modal legend').innerText === 'fixture'
+      await tap('个人资料')
+      await until(() => button('保存资料', '.settings button'))
+      if (stop('settings')) return
+      checks.account = document.querySelector('.settings').innerText.includes('fixture')
       profile.username = '网页改名'
-      await tap('同步偏好')
+      await tap('保存资料')
       checks.settingsRace =
-        document.querySelector('.modal').innerText.includes('变化') &&
+        document.querySelector('.settings').innerText.includes('变化') &&
         !requests.some((r) => r.method === 'PUT')
-      await close()
-      click('插件')
-      await until(() => document.querySelector('.shared')?.innerText.includes('发现插件'))
-      checks.market = document.querySelector('.shared').innerText.includes('调用记录')
-      await close()
+      await tap('重新加载账号资料')
+      await tap('书写与伴写')
+      checks.companion = document.querySelector('.content').innerText.includes('联想')
+      await tap('AI 模型')
+      await until(() => document.querySelector('.content').innerText.includes('模型'))
+      checks.models = !document.querySelector('.modal')
+      await tap('插件市场', '.rail button')
+      await until(() => document.querySelector('.market')?.innerText.includes('发现插件'))
+      checks.market =
+        document.querySelector('.market').innerText.includes('调用记录') && !document.querySelector('.modal')
+      if (stop('market')) return
+      await tap('笔记', '.rail button')
+      if (stop('notes')) return
       const root = document.querySelector('.vditor-ir pre.vditor-reset')
       const nodes = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
       let node
@@ -240,7 +292,20 @@ function fixture() {
       selected.setEnd(node, pos + 2)
       getSelection().removeAllRanges()
       getSelection().addRange(selected)
-      await tap('在线工具', 'article button')
+      await tap('AI 助手', 'article button')
+      await until(() => document.querySelector('.writer .ai'))
+      checks.sideBySide =
+        !document.querySelector('.overlay') &&
+        root.isContentEditable &&
+        root.offsetWidth > 200 &&
+        root.getBoundingClientRect().right <=
+          document.querySelector('.writer').getBoundingClientRect().left + 1
+      checks.toolbarIcons =
+        document.querySelector('.vditor-toolbar [data-type=bold] use')?.getBoundingClientRect().width > 0
+      if (stop('ai')) return
+      await tap('润色')
+      checks.rewrite = document.querySelector('.review')?.innerText.includes('清新') && !inserted
+      await tap('取消', '.review button')
       await tap('问答', '.ai__nav button')
       for (const q of ['第一轮', '第二轮']) {
         const input = await until(() => document.querySelector('.ai__textarea'))
@@ -266,30 +331,98 @@ function fixture() {
       checks.onlyPreview = !inserted && document.querySelector('.review')?.innerText.includes('读书摘录')
       await tap('确认写入本机')
       checks.inserted = inserted?.fields.content.includes('读书摘录') === true
-      await until(() => !document.querySelector('.modal'))
-      click('设置')
-      await wait(80)
-      document.querySelector('.modal input[type="checkbox"]').click()
-      await wait(120)
-      checks.dark =
-        document.documentElement.dataset.theme === 'dark' && document.body.scrollWidth <= innerWidth
+      await until(() => !document.querySelector('.writer'))
+      await tap('AI 助手', 'article button')
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       await wait(100)
-      checks.esc = !document.querySelector('.modal')
-      click('退出')
+      checks.esc = !document.querySelector('.writer')
+      notes[0].serverId = null
+      await tap('首页', '.rail button')
+      document.querySelector('.home .row').click()
+      await wait(400)
+      const localBody = document.querySelector('.vditor-ir pre.vditor-reset')
+      const localRange = document.createRange()
+      const localText = document.createTreeWalker(localBody, NodeFilter.SHOW_TEXT).nextNode()
+      localRange.setStart(localText, 0)
+      localRange.setEnd(localText, 2)
+      getSelection().removeAllRanges()
+      getSelection().addRange(localRange)
+      await tap('AI 助手', 'article button')
+      await tap('扩写')
+      checks.localRewrite =
+        chats.length === 3 &&
+        !chats[2].noteId &&
+        chats[2].question.includes('薄荷') &&
+        !chats[2].question.includes('graph TD') &&
+        !!document.querySelector('.review')
+      await tap('取消', '.review button')
+      await tap('问答', '.ai__nav button')
+      const localInput = document.querySelector('.ai__textarea')
+      localInput.value = '取消这个问题'
+      localInput.dispatchEvent(new Event('input', { bubbles: true }))
+      await wait(20)
+      button('发送', '.ai__input button').click()
+      await wait(50)
+      await tap('取消', '.outgoing button')
+      checks.cancelBeforeSend = chats.length === 3
+      await tap('关闭', '.writer-bar button')
+      await tap('设置', '.rail button')
+      await tap('外观偏好')
+      if (stop('appearance')) return
+      await tap('夜间')
+      await tap('保存到账号')
+      checks.themeSaved = status.prefs.dark === true
+      checks.dark =
+        document.documentElement.dataset.theme === 'dark' && document.body.scrollWidth <= innerWidth
+      document.querySelector('.sign-out').click()
       await tap('保留副本退出')
-      await until(() => document.querySelector('.signin'))
+      await until(() => document.querySelector('.login'))
+      if (stop('login')) return
       checks.logoutClean =
         !document.body.innerText.includes('合成回答') &&
         !document.body.innerText.includes('读书摘录') &&
         !document.querySelector('.editor')
-      await tap('注册', '.signin button')
-      checks.register = !!document.querySelector('.signin input[type=email]')
-      await tap('找回密码', '.signin button')
-      checks.reset = !!button('重置密码', '.signin button')
+      await tap('注册', '.login .seg button')
+      checks.register = !!document.querySelector('#f-username') && !!document.querySelector('#f-email')
+      await tap('忘记密码', '.login .seg button')
+      checks.reset =
+        !document.querySelector('#f-username') &&
+        !!document.querySelector('#f-confirm') &&
+        !!document.querySelector('#f-email')
+      async function fill(id, value) {
+        const field = document.querySelector('#f-' + id)
+        field.value = value
+        field.dispatchEvent(new Event('input', { bubbles: true }))
+        field.dispatchEvent(new Event('blur'))
+        await wait(25)
+      }
+      async function submitAccount() {
+        await fill('account', 'fixture81')
+        if (document.querySelector('#f-username')) await fill('username', '小禾')
+        await fill('password', 'samplePassword81')
+        await fill('confirm', 'samplePassword81')
+        await fill('email', 'demo@example.invalid')
+        document.querySelector('.login form').requestSubmit()
+        await wait(160)
+      }
+      await submitAccount()
+      checks.resetSubmit = requests.some(
+        (r) => r.op === 'reset-password' && r.q.newPassword === 'samplePassword81',
+      )
+      await tap('注册', '.login .seg button')
+      await submitAccount()
+      checks.registerSubmit =
+        requests.some((r) => r.op === 'check-account' && r.q.account === 'fixture81') &&
+        requests.some((r) => r.op === 'register' && r.q.username === '小禾') &&
+        requests.some((r) => r.op === 'login' && r.q.username === 'fixture81') &&
+        !!document.querySelector('.home')
       checks.signinFit = document.body.scrollWidth <= innerWidth
     } catch (e) {
-      failures.push(String(e) + ' ' + (document.querySelector('.modal')?.innerText || '').slice(0, 150))
+      failures.push(
+        String(e) +
+          ' ' +
+          (document.querySelector('.modal')?.innerText || document.body.innerText).slice(0, 350),
+      )
     }
     document.title = JSON.stringify({ checks, failures })
   })
@@ -326,8 +459,9 @@ try {
       '--window-size=' + (process.argv[2] || '880,600'),
       '--force-device-scale-factor=' + (process.argv[3] || '1'),
       '--virtual-time-budget=30000',
+      ...(process.argv[4] ? ['--screenshot=' + resolve('out/rc2-' + process.argv[4] + '.png')] : []),
       '--dump-dom',
-      'http://127.0.0.1:' + server.address().port,
+      'http://127.0.0.1:' + server.address().port + '/?shot=' + encodeURIComponent(process.argv[4] || ''),
     ],
     { windowsHide: true, timeout: 45000, stdio: ['ignore', 'pipe', 'ignore'] },
   )

@@ -67,7 +67,16 @@ impl Workspace {
         self.root.join(format!("demo-{id}"))
     }
     fn run(&mut self, op: &str, q: Value, session: &str) -> Result<Value> {
-        if self.db.is_none() && session.is_empty() && matches!(op, "register" | "reset-password") {
+        if self.db.is_none() && session.is_empty() && op == "localSpaces" {
+            return Ok(json!([1u8, 2]
+                .into_iter()
+                .filter(|id| self.dir(*id).join("workspace.db").is_file())
+                .collect::<Vec<_>>()));
+        }
+        if self.db.is_none()
+            && session.is_empty()
+            && matches!(op, "register" | "reset-password" | "check-account")
+        {
             return https::account_action(op, &q);
         }
         if op == "web" {
@@ -256,13 +265,17 @@ impl Workspace {
 
 fn dispatch(shared: &Shared, op: &str, q: Value, session: &str) -> Result<Value> {
     let mut w = shared.lock().map_err(|_| "工作区已锁定")?;
-    if op == "service" && !session.is_empty() && w.generation == session {
+    if matches!(op, "service" | "profileMedia") && !session.is_empty() && w.generation == session {
         let api = w.cloud.clone().ok_or("需要登录云端账号")?;
         let db = w.db.as_ref().ok_or("请先登录")?;
         cloud::online(db)?;
         services::check_ids(db, &q)?;
         drop(w);
-        let answer = services::request(&api, &q);
+        let answer = if op == "profileMedia" {
+            https::profile_media(&api, &q)
+        } else {
+            services::request(&api, &q)
+        };
         let w = shared.lock().map_err(|_| "工作区已锁定")?;
         if w.generation != session {
             return Err("会话已切换".into());

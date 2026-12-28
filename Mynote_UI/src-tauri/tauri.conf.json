@@ -1,6 +1,6 @@
 {
   "productName": "Xiaowo",
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "identifier": "cn.xiaowo.notes.preview",
   "build": {
     "frontendDist": "../desktop/dist",
@@ -8,7 +8,7 @@
   },
   "app": {
     "windows": [{
-      "title": "小窝笔记 · Windows 内测", "create": false,
+      "title": "小窝笔记", "create": false,
       "width": 1150, "height": 720, "minWidth": 880, "minHeight": 600, "center": true,
       "dragDropEnabled": false, "devtools": false
     }],
