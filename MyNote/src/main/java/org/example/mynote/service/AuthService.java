@@ -34,8 +34,12 @@ public interface AuthService {
      */
     LoginVO login(LoginDTO dto);
 
+    String recoveryQuestion(String account);
+
+    void updateRecovery(org.example.mynote.dto.RecoveryUpdateDTO dto);
+
     /**
-     * 通过"账号 + 注册邮箱"双因子核对自助重置密码，不签发令牌。
+     * 回答密保问题后重置密码，不签发令牌。
      *
      * @param dto 重置信息
      */

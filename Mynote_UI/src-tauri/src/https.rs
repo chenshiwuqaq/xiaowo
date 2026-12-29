@@ -89,7 +89,9 @@ fn decode(req: RequestBuilder, probe: bool) -> Result<Value> {
         Some(404) if probe => Ok(Value::Null),
         Some(1001) => Err("账号或密码不正确".into()),
         Some(1002) => Err("账号已存在（1002）".into()),
-        Some(1003) => Err("账号与注册邮箱不匹配（1003）".into()),
+        Some(1003) => Err("密保答案不正确（1003）".into()),
+        Some(1004) => Err("当前密码不正确（1004）".into()),
+        Some(1006) => Err("尝试次数过多，请稍后再试（1006）".into()),
         Some(4092) => Err("账号设置已变化，请重新加载后核对".into()),
         Some(4091) => Err("网页端已更新，请先同步并比较版本".into()),
         Some(n) => Err(format!("云端未接受请求（{n}）").into()),
@@ -142,8 +144,17 @@ pub fn account_action(op: &str, q: &Value) -> Result<Value> {
         return Ok(json!(result.as_bool().ok_or("账号检查失败")?));
     }
     let path = match op {
-        "register" => "/auth/register",
-        "reset-password" => "/auth/reset-password",
+        "register" => "/auth/recovery/register",
+        "recovery/reset" => "/auth/recovery/reset",
+        "recovery/question" => {
+            let reply = decode(
+                client()?
+                    .post(format!("{}/auth/recovery/question", origin()))
+                    .json(q),
+                false,
+            )?;
+            return Ok(json!(reply.as_str().ok_or("密保问题无法读取")?));
+        }
         _ => return Err("不支持的账号操作".into()),
     };
     // Registration may return credentials. Never forward them to the renderer.
@@ -236,7 +247,7 @@ pub mod integration {
         let name = format!("xw_win_{}", &uuid().replace('-', "")[..11]);
         let password = uuid().replace('-', "");
         let input = json!({"username":name,"password":password});
-        let request = json!({"account":name,"username":"Windows 联调","password":password,"email":format!("{name}@example.invalid")});
+        let request = json!({"account":name,"username":"Windows 联调","question":"我的独立短语是什么？","answer":uuid(),"password":password,"email":format!("{name}@example.invalid")});
         decode(
             client()?
                 .post(format!("{}/auth/register", PRODUCTION))

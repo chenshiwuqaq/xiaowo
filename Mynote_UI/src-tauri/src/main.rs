@@ -75,7 +75,10 @@ impl Workspace {
         }
         if self.db.is_none()
             && session.is_empty()
-            && matches!(op, "register" | "reset-password" | "check-account")
+            && matches!(
+                op,
+                "register" | "recovery/question" | "recovery/reset" | "check-account"
+            )
         {
             return https::account_action(op, &q);
         }

@@ -47,6 +47,7 @@ export interface NoteTypes {
 export type NoteTypeEdit = Pick<NoteType, 'name' | 'mode' | 'plugins'> & { makeDefault: boolean }
 
 export interface UserProfile {
+  recoveryQuestion?: string | null
   guideStep: number
   noteTypes: NoteTypes
   id: number

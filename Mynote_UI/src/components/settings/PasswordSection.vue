@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, reactive, ref } from 'vue'
+import { userApi } from '@/api'
+import { recoveryProblem } from '@/utils/recovery'
 import { getCode } from '@/api/http'
 import { useUserStore } from '@/stores/user'
 
@@ -22,6 +24,29 @@ onBeforeUnmount(() => {
 })
 
 const form = reactive({ oldPwd: '', newPwd: '', confirmPwd: '' })
+const recovery = reactive({ currentPassword: '', question: userStore.profile?.recoveryQuestion || '', answer: '' })
+const saving = ref(false)
+const message = ref('')
+async function saveRecovery() {
+  if (saving.value) return
+  const profile = userStore.profile
+  if (!profile) return
+  message.value = !recovery.currentPassword ? '请输入当前密码' :
+    recoveryProblem(recovery.question, recovery.answer, recovery.currentPassword, profile.account, profile.email)
+  if (message.value) return
+  saving.value = true
+  try {
+    const question = recovery.question.trim()
+    await userApi.updateRecovery({ ...recovery, question, answer: recovery.answer.trim() })
+    if (userStore.profile?.id === profile.id) userStore.profile.recoveryQuestion = question
+    recovery.currentPassword = recovery.answer = ''
+    message.value = '密保问题已保存'
+  } catch (error) {
+    message.value = getCode(error) === 1004 ? '当前密码不正确' : '保存失败，请核对后重试'
+  } finally {
+    saving.value = false
+  }
+}
 const showPwd = ref(false)
 const submitting = ref(false)
 
@@ -86,7 +111,31 @@ async function submit() {
 
 <template>
   <section class="card sec">
-    <h2 class="sec__title">安全</h2>
+    <form class="recovery" @submit.prevent="saveRecovery">
+      <h2 class="sec__title">找回密码</h2>
+      <div class="form-grid">
+        <label class="field-row">
+          <span class="field-row__label">密保问题</span>
+          <input id="recovery-question" v-model="recovery.question" class="field" required maxlength="80"
+            autocomplete="off" placeholder="问题公开显示，请勿填写隐私" />
+        </label>
+        <label class="field-row">
+          <span class="field-row__label">新密保答案</span>
+          <input id="recovery-answer" v-model="recovery.answer" class="field" required maxlength="64"
+            type="password" autocomplete="off" placeholder="至少 6 个字符，使用独立短语" />
+        </label>
+        <label class="field-row">
+          <span class="field-row__label">当前密码</span>
+          <input id="recovery-password" v-model="recovery.currentPassword" class="field" required
+            type="password" autocomplete="current-password" placeholder="验证身份后保存" />
+        </label>
+      </div>
+      <div class="sec__foot">
+        <span role="status">{{ message }}</span>
+        <button class="btn btn--primary" type="submit" :disabled="saving">保存密保</button>
+      </div>
+    </form>
+    <h2 class="sec__title">修改密码</h2>
     <p class="sec__desc muted">修改登录密码。改完后当前登录仍然有效，下次登录起使用新密码。</p>
 
     <div v-if="feedback" class="fb" :class="`fb--${feedback.kind}`" role="status">{{ feedback.text }}</div>
@@ -128,6 +177,11 @@ async function submit() {
 </template>
 
 <style scoped>
+.recovery {
+  padding-bottom: var(--sp-5);
+  margin-bottom: var(--sp-5);
+  border-bottom: 1px solid var(--paper-line);
+}
 .sec__title {
   font-size: 17px;
 }

@@ -28,7 +28,10 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final JwtUtil jwtUtil;
 
-    public AuthInterceptor(JwtUtil jwtUtil) {
+    private final org.example.mynote.dao.UserDAO users;
+
+    public AuthInterceptor(JwtUtil jwtUtil, org.example.mynote.dao.UserDAO users) {
+        this.users = users;
         this.jwtUtil = jwtUtil;
     }
 
@@ -44,7 +47,7 @@ public class AuthInterceptor implements HandlerInterceptor {
             writeUnauthorized(response);
             return false;
         }
-        Long userId = jwtUtil.parseUserId(header.substring(Constants.TOKEN_PREFIX.length()).trim());
+        Long userId = jwtUtil.parseUserId(header.substring(Constants.TOKEN_PREFIX.length()).trim(), users);
         if (userId == null) {
             writeUnauthorized(response);
             return false;

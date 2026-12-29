@@ -37,7 +37,7 @@ def api(token, path, body=None, method=None, reject=False):
 def account():
     name = "test_" + uuid.uuid4().hex[:10]
     return api(None, "/auth/register", dict(account=name, username=name, password=uuid.uuid4().hex,
-                                              email=name + "@example.com"))["token"]
+                                              question="My recovery phrase?", answer=uuid.uuid4().hex, email=name + "@example.com"))["token"]
 
 
 def bundle(manifest, code):

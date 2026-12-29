@@ -43,16 +43,19 @@ import type {
 /** 账号相关接口 */
 export const authApi = {
   login: (data: { account: string; password: string }) => post<LoginResult>('/auth/login', data),
-  register: (data: { account: string; username: string; password: string; email: string }) =>
-    post<LoginResult>('/auth/register', data),
-  resetPassword: (data: { account: string; email: string; newPassword: string }) =>
-    post<void>('/auth/reset-password', data),
+  register: (data: { account: string; username: string; password: string; email: string; question: string; answer: string }) =>
+    post<LoginResult>('/auth/recovery/register', data),
+  recoveryQuestion: (account: string) => post<string>('/auth/recovery/question', { account }),
+  resetPassword: (data: { account: string; answer: string; newPassword: string }) =>
+    post<void>('/auth/recovery/reset', data),
   checkAccount: (account: string) => get<boolean>('/auth/check-account', { account }),
   providers: () => get<ProviderPreset[]>('/auth/providers'),
 }
 
 /** 资料与设置接口 */
 export const userApi = {
+  updateRecovery: (data: { question: string; answer: string; currentPassword: string }) =>
+    put<void>('/user/recovery', data),
   moveGuide: (step: number) => put<number>('/user/guide', { step }),
   saveNoteType: (id: number | undefined, data: NoteTypeEdit) => id === undefined
     ? post<NoteTypes>('/user/note-types', data)

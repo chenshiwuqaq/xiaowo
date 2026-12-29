@@ -41,7 +41,7 @@ public class AuthController {
      * @param dto 注册信息，@Valid 触发 DTO 上的契约校验（账号正则、密码长度等）
      * @return 令牌与用户资料
      */
-    @PostMapping("/register")
+    @PostMapping({"/register", "/recovery/register"})
     public Result<LoginVO> register(@Valid @RequestBody RegisterDTO dto) {
         return Result.ok(authService.register(dto));
     }
@@ -57,13 +57,15 @@ public class AuthController {
         return Result.ok(authService.login(dto));
     }
 
-    /**
-     * 自助重置密码：账号 + 注册邮箱双因子核对，成功后不签发令牌。
-     *
-     * @param dto 重置信息
-     * @return 空数据的成功响应
-     */
-    @PostMapping("/reset-password")
+    public record AccountQuery(@jakarta.validation.constraints.NotBlank
+                               @jakarta.validation.constraints.Size(max = 50) String account) {}
+
+    @PostMapping("/recovery/question")
+    public Result<String> question(@Valid @RequestBody AccountQuery dto) {
+        return Result.ok(authService.recoveryQuestion(dto.account()));
+    }
+
+    @PostMapping("/recovery/reset")
     public Result<Void> resetPassword(@Valid @RequestBody ResetPasswordDTO dto) {
         authService.resetPassword(dto);
         return Result.ok();

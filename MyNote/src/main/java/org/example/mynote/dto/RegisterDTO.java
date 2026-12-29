@@ -37,13 +37,21 @@ public class RegisterDTO {
      */
     @NotBlank(message = "密码不能为空")
     @Size(min = 6, max = 32, message = "密码长度须为6-32位")
+    @lombok.ToString.Exclude
     private String password;
 
     /**
-     * 邮箱：找回密码依赖"账号 + 注册邮箱"双因子核对，注册时必填
+     * 联系邮箱，不参与密码重置
      */
     @NotBlank(message = "邮箱不能为空")
     @Email(message = "邮箱格式不正确")
     @Size(max = 100, message = "邮箱长度不能超过100个字符")
     private String email;
+
+    @NotBlank @Size(max = 80)
+    private String question;
+
+    @lombok.ToString.Exclude
+    @NotBlank @Size(max = 64)
+    private String answer;
 }

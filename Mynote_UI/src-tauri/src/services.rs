@@ -132,6 +132,7 @@ fn allowed(method: &str, path: &str) -> bool {
             "user/growth/title"
             | "user/profile"
             | "user/password"
+            | "user/recovery"
             | "user/settings"
             | "user/guide"
             | "ai/config/#/default"

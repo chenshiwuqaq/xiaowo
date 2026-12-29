@@ -41,15 +41,37 @@ def run(verify=None):
             else:
                 raise RuntimeError("test database not ready")
             # Only the freshly initialized disposable server receives the legacy schema.
-            for data in [(ROOT / "sql/01_schema.sql").read_bytes(),
-                         b"USE newnote; INSERT INTO mn_note(user_id,title,content) VALUES(999,'before','draft');",
-                         b"USE newnote;\n" + (ROOT / "sql/12_windows_sync.sql").read_bytes()]:
+            def execute(data):
                 result = sql(data)
                 if result.returncode:
                     raise RuntimeError(result.stderr.decode(errors="replace"))
-            result = sql(b"USE newnote; SELECT COUNT(*) FROM mn_note WHERE content='draft' AND revision=1 AND length(note_uid)=36;")
-            assert result.stdout.strip() == b"1"
-            print("Incremental migration verified", flush=True)
+                return result.stdout.strip()
+
+            execute((ROOT / "sql/01_schema.sql").read_bytes())
+            execute(b"""USE newnote;
+                INSERT INTO mn_user(account,username,password,email) VALUES
+                ('legacy_case','fixture','unusable','legacy@example.invalid');
+                INSERT INTO mn_note(user_id,title,content) VALUES(999,'before','draft');
+            """)
+            # Exercise a logical backup and a separate restore before changing the disposable original.
+            dump = subprocess.run([BIN / "mysqldump.exe", "--no-defaults", *host, "--single-transaction",
+                                   "--hex-blob", "--set-gtid-purged=OFF", "--skip-add-drop-table", "newnote"],
+                                  env=env, check=True, stdout=subprocess.PIPE).stdout
+            execute(b"CREATE DATABASE rehearsal CHARACTER SET utf8mb4; USE rehearsal;\n" + dump)
+            fingerprint = b"""SELECT COUNT(*),SUM(CRC32(CONCAT(id,title,content,update_time))) FROM mn_note;
+                SELECT COUNT(*),SUM(CRC32(CONCAT(id,account,username,password))) FROM mn_user;"""
+            before = execute(b"USE newnote;" + fingerprint)
+            assert before == execute(b"USE rehearsal;" + fingerprint)
+            for db in (b"rehearsal", b"newnote"):
+                prefix = b"USE " + db + b";\n"
+                for name in ("12_windows_sync.sql", "13_recovery.sql"):
+                    execute(prefix + (ROOT / "sql" / name).read_bytes())
+                assert before == execute(prefix + fingerprint)
+                assert execute(prefix + b"""SELECT COUNT(*) FROM mn_note WHERE content='draft'
+                    AND revision=1 AND length(note_uid)=36;
+                    SELECT COUNT(*) FROM mn_user WHERE account='legacy_case' AND session_version=0
+                    AND recovery_hash IS NULL AND recovery_question IS NULL;""").splitlines() == [b"1", b"1"]
+            print("Backup restore and incremental migrations verified", flush=True)
             settings = dict(os.environ, XW_TEST_USER="root", XW_TEST_PASSWORD=password,
                             XW_TEST_URL=f"jdbc:mysql://127.0.0.1:{port}/newnote?useSSL=false&serverTimezone=Asia/Shanghai",
                             XW_TEST_DRIVER="com.mysql.cj.jdbc.Driver",

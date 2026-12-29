@@ -108,6 +108,7 @@ public class AuthServiceImpl implements AuthService {
         user.setUsername(dto.getUsername());
         user.setPassword(passwordEncoder.encode(dto.getPassword()));
         user.setEmail(dto.getEmail());
+        setRecovery(user, dto.getQuestion(), dto.getAnswer(), dto.getPassword());
         user.setThemeColor(DEFAULT_THEME_COLOR);
         user.setThemeMode(DEFAULT_THEME_MODE);
         user.setNoteBg(DEFAULT_NOTE_BG);
@@ -143,23 +144,65 @@ public class AuthServiceImpl implements AuthService {
         return buildLoginVO(user);
     }
 
-    /**
-     * 自助重置密码：账号与邮箱联合命中才允许写入新密文。
-     *
-     * <p>找不到即 RESET_FAILED，不区分"账号不存在"与"邮箱不匹配"，理由同登录防探测。
-     * 改完不签发令牌：重置是一个独立动作，若还持有旧口令应正常登录，
-     * 直接发令牌会让"仅凭账号+邮箱"升级为完整会话，安全语义不对等。</p>
-     *
-     * @param dto 账号、绑定邮箱与新密码
-     */
+    private void setRecovery(UserDO user, String question, String answer, String password) {
+        String q = question == null ? "" : question.strip();
+        String a = answer == null ? "" : answer.strip();
+        if (q.length() < 4 || q.length() > 80 || q.codePoints().anyMatch(Character::isISOControl)
+                || a.codePointCount(0, a.length()) < 6 || a.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
+                || q.contains(a) || password.strip().equals(a) || q.contains(password)
+                || a.equalsIgnoreCase(user.getAccount()) || a.equalsIgnoreCase(user.getEmail())) {
+            throw new BizException("请使用独立的密保答案，不要在问题中包含答案或密码");
+        }
+        user.setRecoveryQuestion(q);
+        user.setRecoveryHash(passwordEncoder.encode(a));
+        user.setRecoveryAttempts(0);
+        user.setRecoveryUntil(null);
+    }
+
+    @Override
+    public String recoveryQuestion(String account) {
+        return userDAO.findByAccount(account.strip())
+                .filter(u -> STATUS_NORMAL.equals(u.getStatus()) && u.getRecoveryHash() != null)
+                .map(UserDO::getRecoveryQuestion).orElse("");
+    }
+
     @Override
     @Transactional
+    public void updateRecovery(org.example.mynote.dto.RecoveryUpdateDTO dto) {
+        var user = userDAO.findLockedById(org.example.mynote.common.UserContext.require())
+                .orElseThrow(() -> new BizException(ResultCode.NOT_FOUND));
+        if (!passwordEncoder.matches(dto.getCurrentPassword(), user.getPassword())) {
+            throw new BizException(ResultCode.OLD_PASSWORD_WRONG);
+        }
+        setRecovery(user, dto.getQuestion(), dto.getAnswer(), dto.getCurrentPassword());
+    }
+
+    @Override
+    @Transactional(noRollbackFor = BizException.class) // 错误计数需提交，不能因返回业务错误而回滚
     public void resetPassword(ResetPasswordDTO dto) {
-        UserDO user = userDAO.findFirstByAccountAndEmail(dto.getAccount(), dto.getEmail())
+        var user = userDAO.findLockedByAccount(dto.getAccount().strip())
+                .filter(u -> STATUS_NORMAL.equals(u.getStatus()) && u.getRecoveryHash() != null)
                 .orElseThrow(() -> new BizException(ResultCode.RESET_FAILED));
+        LocalDateTime now = LocalDateTime.now();
+        if (user.getRecoveryUntil() == null || !now.isBefore(user.getRecoveryUntil())) {
+            user.setRecoveryUntil(now.plusMinutes(15));
+            user.setRecoveryAttempts(0);
+        }
+        if (user.getRecoveryAttempts() >= 5) throw new BizException(ResultCode.RECOVERY_LIMIT);
+        String answer = dto.getAnswer().strip();
+        if (answer.getBytes(java.nio.charset.StandardCharsets.UTF_8).length > 72
+                || !passwordEncoder.matches(answer, user.getRecoveryHash())) {
+            user.setRecoveryAttempts(user.getRecoveryAttempts() + 1);
+            throw new BizException(ResultCode.RESET_FAILED);
+        }
+        if (answer.equals(dto.getNewPassword().strip()) || passwordEncoder.matches(dto.getNewPassword(), user.getPassword())) {
+            throw new BizException("新密码不能和原密码或密保答案相同");
+        }
         user.setPassword(passwordEncoder.encode(dto.getNewPassword()));
-        user.setUpdateTime(LocalDateTime.now());
-        userDAO.save(user);
+        user.setSessionVersion(user.getSessionVersion() + 1);
+        user.setRecoveryAttempts(0);
+        user.setRecoveryUntil(null);
+        user.setUpdateTime(now);
     }
 
     /**
@@ -214,7 +257,7 @@ public class AuthServiceImpl implements AuthService {
      */
     private LoginVO buildLoginVO(UserDO user) {
         LoginVO vo = new LoginVO();
-        vo.setToken(jwtUtil.create(user.getId(), user.getAccount()));
+        vo.setToken(jwtUtil.create(user.getId(), user.getAccount(), user.getSessionVersion()));
         vo.setUser(toVO(user));
         return vo;
     }
@@ -252,6 +295,7 @@ public class AuthServiceImpl implements AuthService {
         vo.setAccount(user.getAccount());
         vo.setUsername(user.getUsername());
         vo.setEmail(user.getEmail());
+        vo.setRecoveryQuestion(user.getRecoveryQuestion());
         vo.setAvatar(user.getAvatar());
         vo.setIntro(user.getIntro());
         vo.setThemeColor(user.getThemeColor());

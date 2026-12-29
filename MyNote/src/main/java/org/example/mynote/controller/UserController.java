@@ -27,7 +27,10 @@ public class UserController {
 
     private final UserService userService;
 
-    public UserController(UserService userService) {
+    private final org.example.mynote.service.AuthService auth;
+
+    public UserController(UserService userService, org.example.mynote.service.AuthService auth) {
+        this.auth = auth;
         this.userService = userService;
     }
 
@@ -42,6 +45,12 @@ public class UserController {
     }
 
     public record GuideProgress(@jakarta.validation.constraints.NotNull Integer step) {}
+
+    @PutMapping("/recovery")
+    public Result<Void> updateRecovery(@Valid @RequestBody org.example.mynote.dto.RecoveryUpdateDTO dto) {
+        auth.updateRecovery(dto);
+        return Result.ok();
+    }
 
     @PutMapping("/guide")
     public Result<Integer> moveGuide(@Valid @RequestBody GuideProgress progress) {

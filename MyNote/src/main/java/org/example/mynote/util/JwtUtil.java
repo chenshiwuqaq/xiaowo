@@ -54,11 +54,12 @@ public class JwtUtil {
      * @param account 登录账号，仅用于日志排查
      * @return JWT 字符串
      */
-    public String create(Long userId, String account) {
+    public String create(Long userId, String account, long version) {
         Date now = new Date();
         return Jwts.builder()
                 .setSubject(String.valueOf(userId))
                 .claim(CLAIM_ACCOUNT, account)
+                .claim("sv", version)
                 .setIssuedAt(now)
                 .setExpiration(new Date(now.getTime() + expireMillis))
                 .signWith(key, SignatureAlgorithm.HS256)
@@ -71,10 +72,12 @@ public class JwtUtil {
      * @param token JWT 字符串
      * @return 用户 id，令牌无效或过期时返回 null
      */
-    public Long parseUserId(String token) {
+    public Long parseUserId(String token, org.example.mynote.dao.UserDAO users) {
         try {
             Claims claims = Jwts.parserBuilder().setSigningKey(key).build().parseClaimsJws(token).getBody();
-            return Long.valueOf(claims.getSubject());
+            Long id = Long.valueOf(claims.getSubject());
+            long version = claims.containsKey("sv") ? claims.get("sv", Long.class) : 0L;
+            return users.existsByIdAndSessionVersionAndStatus(id, version, 1) ? id : null;
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("令牌解析失败: {}", e.getMessage());
             return null;

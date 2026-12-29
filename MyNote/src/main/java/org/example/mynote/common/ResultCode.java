@@ -48,11 +48,12 @@ public enum ResultCode {
     /**
      * 账号与邮箱不匹配，无法自助重置密码
      */
-    RESET_FAILED(1003, "账号与绑定邮箱不匹配，无法重置"),
+    RESET_FAILED(1003, "密保回答不正确或暂时无法重置"),
 
     /**
      * 旧密码不正确
      */
+    RECOVERY_LIMIT(1006, "尝试次数过多，请稍后再试"),
     OLD_PASSWORD_WRONG(1004, "当前密码不正确"),
 
     /**

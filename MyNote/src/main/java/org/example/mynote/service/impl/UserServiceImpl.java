@@ -221,6 +221,7 @@ public class UserServiceImpl implements UserService {
         vo.setAccount(user.getAccount());
         vo.setUsername(user.getUsername());
         vo.setEmail(user.getEmail());
+        vo.setRecoveryQuestion(user.getRecoveryQuestion());
         vo.setAvatar(user.getAvatar());
         vo.setIntro(user.getIntro());
         vo.setThemeColor(user.getThemeColor());

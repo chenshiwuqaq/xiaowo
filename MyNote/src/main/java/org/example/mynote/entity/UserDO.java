@@ -46,7 +46,26 @@ public class UserDO implements Serializable {
      * BCrypt 密文
      */
     @Column(name = "password", nullable = false, length = 100)
+    @lombok.ToString.Exclude
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private String password;
+
+    @Column(name = "recovery_question", length = 80)
+    private String recoveryQuestion;
+
+    @lombok.ToString.Exclude
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    @Column(name = "recovery_hash", length = 100)
+    private String recoveryHash;
+
+    @Column(name = "recovery_attempts", nullable = false)
+    private int recoveryAttempts;
+
+    @Column(name = "recovery_until")
+    private LocalDateTime recoveryUntil;
+
+    @Column(name = "session_version", nullable = false)
+    private long sessionVersion;
 
     @Column(name = "email", length = 100)
     private String email;

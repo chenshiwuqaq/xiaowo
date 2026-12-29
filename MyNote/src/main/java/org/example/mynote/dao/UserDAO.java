@@ -44,13 +44,8 @@ public interface UserDAO extends JpaRepository<UserDO, Long> {
      */
     Optional<UserDO> findFirstByEmail(String email);
 
-    /**
-     * 按账号与邮箱同时命中查询用户，用于自助重置密码。
-     *
-     * @param account 登录账号
-     * @param email   绑定邮箱
-     * @return 用户
-     */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    Optional<UserDO> findFirstByAccountAndEmail(String account, String email);
+    Optional<UserDO> findLockedByAccount(String account);
+
+    boolean existsByIdAndSessionVersionAndStatus(Long id, long version, Integer status);
 }

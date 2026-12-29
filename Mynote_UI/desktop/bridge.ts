@@ -83,7 +83,7 @@ async function request<T>(method: string, url: string, data?: unknown, extra: Op
   if (
     !owner &&
     ((url === '/auth/check-account' && method === 'GET') ||
-      (url === '/auth/reset-password' && method === 'POST'))
+      (['/auth/recovery/question', '/auth/recovery/reset'].includes(url) && method === 'POST'))
   ) {
     return invoke<T>('workspace', { op: url.slice(6), session: '', q: data || extra.params }).catch((error) => {
       throw Error(String(error))
@@ -231,7 +231,7 @@ export const mediaUrl = (path: string) => account.media[path] || ''
 export const account = reactive({
   loading: false,
   login: (username: string, password: string) => authenticate(username, password),
-  register: (data: { account: string; password: string }) => authenticate(data.account, data.password, data),
+  register: (data: Parameters<typeof import('../src/api').authApi.register>[0]) => authenticate(data.account, data.password, data),
   media: {} as Record<string, string>,
   profile: null as UserProfile | null,
   growth: null as Growth | null,

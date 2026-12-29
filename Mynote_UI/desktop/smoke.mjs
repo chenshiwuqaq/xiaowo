@@ -93,8 +93,9 @@ function fixture() {
       if (op === 'resume') return { account: 3, session: 'fixture' }
       if (op === 'deskCache') return q.data ? (cache[q.name] = q.data) : cache[q.name]
       if (op === 'logout') return
-      if (['register', 'check-account', 'reset-password', 'login'].includes(op)) {
+      if (['register', 'check-account', 'recovery/reset', 'recovery/question', 'login'].includes(op)) {
         requests.push({ op, q })
+        if (op === 'recovery/question') return '密保问题是什么？'
         if (op === 'check-account') return true
         if (op === 'login') return { account: 3, session: 'fixture' }
         return
@@ -387,8 +388,8 @@ function fixture() {
       await tap('忘记密码', '.login .seg button')
       checks.reset =
         !document.querySelector('#f-username') &&
-        !!document.querySelector('#f-confirm') &&
-        !!document.querySelector('#f-email')
+        !document.querySelector('#f-confirm') &&
+        !document.querySelector('#f-email')
       async function fill(id, value) {
         const field = document.querySelector('#f-' + id)
         field.value = value
@@ -398,16 +399,20 @@ function fixture() {
       }
       async function submitAccount() {
         await fill('account', 'fixture81')
-        if (document.querySelector('#f-username')) await fill('username', '小禾')
+        if (document.querySelector('#f-username')) {
+          await fill('username', '小禾')
+          await fill('email', 'demo@example.invalid')
+          await fill('question', '密保问题是什么？')
+        } else await tap('下一步', '.login form button')
+        await fill('answer', 'fixture-answer')
         await fill('password', 'samplePassword81')
         await fill('confirm', 'samplePassword81')
-        await fill('email', 'demo@example.invalid')
         document.querySelector('.login form').requestSubmit()
         await wait(160)
       }
       await submitAccount()
       checks.resetSubmit = requests.some(
-        (r) => r.op === 'reset-password' && r.q.newPassword === 'samplePassword81',
+        (r) => r.op === 'recovery/reset' && r.q.answer === 'fixture-answer' && !r.q.email && r.q.newPassword === 'samplePassword81',
       )
       await tap('注册', '.login .seg button')
       await submitAccount()

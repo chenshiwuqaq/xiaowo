@@ -40,12 +40,17 @@ window.addEventListener('load', async () => {
   const old = password(),
     fresh = password(),
     email = name + '@example.invalid'
-  const auth = async (p, mail) => {
-    await fill('#f-account', name)
+  const answer = password(), changed = password()
+  const auth = async (p, secret) => {
+    if (one('#f-account').value !== name) await fill('#f-account', name)
     if (one('#f-username')) await fill('#f-username', '小禾')
     await fill('#f-password', p)
     if (one('#f-confirm')) await fill('#f-confirm', p)
-    if (one('#f-email')) await fill('#f-email', mail)
+    if (one('#f-email')) {
+      await fill('#f-email', email)
+      await fill('#f-question', '我的初始暗号？')
+    }
+    if (one('#f-answer')) await fill('#f-answer', secret)
     one('.login form').requestSubmit()
     await delay(240)
   }
@@ -59,18 +64,33 @@ window.addEventListener('load', async () => {
   try {
     mark('register')
     await click('注册', '.seg button')
-    await auth(old, email)
+    await auth(old, answer)
     await wait(() => one('.home'))
     mark('registered')
     await delay(900)
     if (one('.modal')) await click('跳过', '.modal button')
+    mark('change-question')
+    await nav('设置')
+    await tab('账号安全')
+    await wait(() => one('#recovery-question')?.value === '我的初始暗号？')
+    await fill('#recovery-question', '我的新暗号是什么？')
+    await fill('#recovery-answer', changed)
+    await fill('#recovery-password', fresh)
+    await click('保存密保')
+    await wait(() => has('.recovery [role=status]', '当前密码不正确'))
+    await fill('#recovery-password', old)
+    await click('保存密保')
+    await wait(() => has('.recovery [role=status]', '已保存'))
     await logout()
-    mark('wrong-email')
+    mark('wrong-answer')
     await click('忘记密码', '.seg button')
-    await auth(fresh, 'unused@example.invalid')
+    await fill('#f-account', name)
+    await click('下一步', '.login form button')
+    await wait(() => has('label[for=f-answer]', '我的新暗号是什么？'))
+    await auth(fresh, answer)
     await wait(() => one('.strip--bad'))
     mark('reset')
-    await auth(fresh, email)
+    await auth(fresh, changed)
     await wait(() => one('.strip--good'))
     mark('old-password-rejected')
     await auth(old)

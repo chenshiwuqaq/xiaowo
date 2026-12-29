@@ -8,6 +8,7 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { recoveryProblem } from '@/utils/recovery'
 import { authApi } from '@/api'
 import { getCode } from '@/api/http'
 import { useUserStore } from '@/stores/user'
@@ -28,14 +29,14 @@ const themeStore = useThemeStore()
 const AUTH_CODE = {
   WRONG_CREDENTIALS: 1001,
   ACCOUNT_EXISTS: 1002,
-  ACCOUNT_EMAIL_MISMATCH: 1003,
+  RECOVERY_FAILED: 1003,
 } as const
 
 const ACCOUNT_RE = /^[A-Za-z0-9_]{4,20}$/
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 const mode = ref<Mode>('login')
-const form = reactive({ account: '', username: '', password: '', confirm: '', email: '' })
+const form = reactive({ account: '', username: '', password: '', confirm: '', email: '', question: '', answer: '' })
 type FormKey = keyof typeof form
 const fieldErrors = reactive<Record<FormKey, string>>({
   account: '',
@@ -43,6 +44,8 @@ const fieldErrors = reactive<Record<FormKey, string>>({
   password: '',
   confirm: '',
   email: '',
+  question: '',
+  answer: '',
 })
 
 const accountState = ref<AccountState>('idle')
@@ -91,9 +94,13 @@ function resetErrors() {
   fieldErrors.password = ''
   fieldErrors.confirm = ''
   fieldErrors.email = ''
+  fieldErrors.answer = ''
+  fieldErrors.question = ''
 }
 
 function switchMode(next: Mode) {
+  if (busy.value) return
+  form.answer = form.question = ''
   mode.value = next
   banner.value = ''
   goodNews.value = ''
@@ -108,6 +115,9 @@ function switchMode(next: Mode) {
 
 function onInput(key: FormKey) {
   fieldErrors[key] = ''
+  if (key === 'account' && mode.value === 'reset') {
+    form.password = form.confirm = form.answer = form.question = ''
+  }
   if (key === 'account' && mode.value === 'register') {
     accountState.value = 'idle'
     accountNote.value = ''
@@ -177,9 +187,13 @@ function validate(): boolean {
   } else if (mode.value === 'reset') {
     if (form.password && (form.password.length < 6 || form.password.length > 32)) fail('password', '新密码须为 6–32 位')
     if (form.confirm !== form.password || !form.confirm) fail('confirm', '两次密码不一致')
-    if (!EMAIL_RE.test(form.email.trim())) fail('email', '邮箱格式不太对')
+    if (!form.answer.trim()) fail('answer', '请输入密保答案')
   }
-  if (mode.value !== 'login' && form.email.trim().length > 100) fail('email', '邮箱最多 100 个字符')
+  if (mode.value === 'register') {
+    const issue = recoveryProblem(form.question, form.answer, form.password, form.account, form.email)
+    if (issue) fail('answer', issue)
+  }
+  if (mode.value === 'register' && form.email.trim().length > 100) fail('email', '邮箱最多 100 个字符')
   return ok
 }
 
@@ -192,10 +206,10 @@ function describeError(error: unknown): string {
     fieldErrors.account = '账号已存在，换一个吧'
     return '账号已被使用'
   }
-  if (code === AUTH_CODE.ACCOUNT_EMAIL_MISMATCH) {
-    fieldErrors.email = '邮箱与账号不匹配'
-    return '账号与邮箱不匹配，确认一下注册时用的邮箱'
+  if (code === AUTH_CODE.RECOVERY_FAILED) {
+    return '密保答案不正确或暂时无法重置'
   }
+  if (code === 1006) return '尝试次数过多，请 15 分钟后再试'
   return errMessage(error)
 }
 
@@ -216,8 +230,25 @@ async function onSubmit() {
   if (busy.value) return
   banner.value = ''
   goodNews.value = ''
-  if (!validate()) return
   const account = form.account.trim()
+  if (mode.value === 'reset' && !form.question) {
+    if (!account) {
+      fieldErrors.account = '请输入账号'
+      return
+    }
+    resetting.value = true
+    try {
+      const question = await authApi.recoveryQuestion(account)
+      if (question) form.question = question
+      else banner.value = '没有可用的密保问题。请核对账号，或登录后到账号安全中设置。'
+    } catch (error) {
+      banner.value = describeError(error)
+    } finally {
+      resetting.value = false
+    }
+    return
+  }
+  if (!validate()) return
   try {
     if (mode.value === 'login') {
       await userStore.login(account, form.password)
@@ -228,11 +259,14 @@ async function onSubmit() {
         username: form.username.trim(),
         password: form.password,
         email: form.email.trim(),
+        question: form.question.trim(),
+        answer: form.answer.trim(),
       })
       await goAfterAuth()
     } else {
       resetting.value = true
-      await authApi.resetPassword({ account, email: form.email.trim(), newPassword: form.password })
+      await authApi.resetPassword({ account, answer: form.answer.trim(), newPassword: form.password })
+      resetting.value = false
       switchMode('login')
       goodNews.value = '密码已重置，请使用新密码登录'
     }
@@ -356,6 +390,7 @@ function toggleLamp() {
           <label class="lb" for="f-account">账号</label>
           <input
             id="f-account"
+            :disabled="busy"
             v-model="form.account"
             class="field"
             :class="{ 'field--bad': fieldErrors.account }"
@@ -390,7 +425,13 @@ function toggleLamp() {
           <p v-if="fieldErrors.username" class="note note--bad">{{ fieldErrors.username }}</p>
         </div>
 
-        <div class="frow">
+        <div v-if="mode === 'reset' && form.question" class="frow">
+          <label class="lb" for="f-answer" style="overflow-wrap: anywhere">{{ form.question }}</label>
+          <input id="f-answer" v-model="form.answer" class="field" type="password" autocomplete="off"
+            maxlength="64" placeholder="输入密保答案" @input="onInput('answer')" />
+          <p v-if="fieldErrors.answer" class="note note--bad">{{ fieldErrors.answer }}</p>
+        </div>
+        <div v-if="mode !== 'reset' || form.question" class="frow">
           <label class="lb" for="f-password">{{ mode === 'reset' ? '新密码' : '密码' }}</label>
           <div class="pw">
             <input
@@ -410,7 +451,7 @@ function toggleLamp() {
           <p v-if="fieldErrors.password" class="note note--bad">{{ fieldErrors.password }}</p>
         </div>
 
-        <template v-if="mode !== 'login'">
+        <template v-if="mode === 'register' || (mode === 'reset' && form.question)">
           <div class="frow">
             <label class="lb" for="f-confirm">确认密码</label>
             <input
@@ -426,8 +467,8 @@ function toggleLamp() {
             <p v-if="fieldErrors.confirm" class="note note--bad">{{ fieldErrors.confirm }}</p>
           </div>
 
-          <div class="frow">
-            <label class="lb" for="f-email">{{ mode === 'reset' ? '注册时用的邮箱' : '邮箱' }}</label>
+          <div v-if="mode === 'register'" class="frow">
+            <label class="lb" for="f-email">邮箱</label>
             <input
               id="f-email"
               v-model="form.email"
@@ -439,12 +480,22 @@ function toggleLamp() {
               @input="onInput('email')"
             />
             <p v-if="fieldErrors.email" class="note note--bad">{{ fieldErrors.email }}</p>
-<!--            <p v-else-if="mode === 'reset'" class="note note&#45;&#45;muted">后端会核对账号与邮箱是不是同一人</p>-->
+          </div>
+          <div v-if="mode === 'register'" class="frow">
+            <label class="lb" for="f-question">密保问题</label>
+            <input id="f-question" v-model="form.question" maxlength="80" class="field" autocomplete="off"
+              placeholder="找回密码时公开显示，请勿填写隐私" @input="onInput('question')" />
+          </div>
+          <div v-if="mode === 'register'" class="frow">
+            <label class="lb" for="f-answer">密保答案</label>
+            <input id="f-answer" v-model="form.answer" type="password" maxlength="64" class="field" autocomplete="off"
+              placeholder="至少 6 个字符，使用难猜的独立短语" @input="onInput('answer')" />
+            <p v-if="fieldErrors.answer" class="note note--bad">{{ fieldErrors.answer }}</p>
           </div>
         </template>
 
         <button class="btn btn--primary go" type="submit" :disabled="busy">
-          {{ busy ? copy.loading : copy.go }}
+          {{ mode === 'reset' && !form.question ? (busy ? '查询中…' : '下一步') : busy ? copy.loading : copy.go }}
         </button>
 
         <button v-if="mode !== 'login'" type="button" class="lnk" @click="switchMode('login')">返回登录</button>

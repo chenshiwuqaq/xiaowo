@@ -124,6 +124,52 @@ class MyNoteApplicationTests {
         assertThrows(BizException.class, () -> models.save(userId, update));
     }
 
+    @Autowired org.example.mynote.util.JwtUtil tokens;
+
+    @Test
+    void recoveryRequiresACorrectAnswerInvalidatesSessionsAndLimitsRetries() throws Exception {
+        var a = new RegisterDTO();
+        a.setAccount("recovery123");
+        a.setUsername("测试");
+        a.setEmail("recover@example.invalid");
+        a.setPassword("fixture-password");
+        a.setQuestion("我的专属暗号？");
+        a.setAnswer("fixture-answer");
+        var session = auth.register(a);
+        Long id = session.getUser().getId();
+        assertEquals(id, tokens.parseUserId(session.getToken(), users));
+        assertFalse(json.writeValueAsString(session).contains(a.getAnswer()));
+        assertNotEquals(a.getAnswer(), users.findById(id).orElseThrow().getRecoveryHash());
+        var reset = new ResetPasswordDTO();
+        reset.setAccount(a.getAccount());
+        reset.setAnswer("incorrect");
+        reset.setNewPassword("replacement");
+        for (int i = 0; i < 5; i++)
+            assertEquals(1003, assertThrows(BizException.class, () -> auth.resetPassword(reset)).getCode());
+        reset.setAnswer(a.getAnswer());
+        assertEquals(1006, assertThrows(BizException.class, () -> auth.resetPassword(reset)).getCode());
+        var login = new LoginDTO();
+        login.setAccount(a.getAccount());
+        login.setPassword(a.getPassword());
+        assertEquals(id, auth.login(login).getUser().getId());
+        UserContext.set(id);
+        var change = new RecoveryUpdateDTO();
+        change.setQuestion("新的专属暗号？");
+        change.setAnswer("another-answer");
+        change.setCurrentPassword("wrong");
+        assertThrows(BizException.class, () -> auth.updateRecovery(change));
+        change.setCurrentPassword(a.getPassword());
+        auth.updateRecovery(change);
+        assertEquals(change.getQuestion(), auth.recoveryQuestion(a.getAccount()));
+        assertThrows(BizException.class, () -> auth.resetPassword(reset));
+        reset.setAnswer(change.getAnswer());
+        auth.resetPassword(reset);
+        assertNull(tokens.parseUserId(session.getToken(), users));
+        assertThrows(BizException.class, () -> auth.login(login));
+        login.setPassword(reset.getNewPassword());
+        assertEquals(id, tokens.parseUserId(auth.login(login).getToken(), users));
+    }
+
     private SettingsDTO settings() {
         var dto = new SettingsDTO();
         dto.setFontSize(16);
@@ -140,6 +186,8 @@ class MyNoteApplicationTests {
         registration.setUsername("新用户");
         registration.setPassword("example123");
         registration.setEmail("welcome@example.test");
+        registration.setQuestion("我的恢复口令是什么？");
+        registration.setAnswer("only-for-test");
         var fresh = auth.register(registration).getUser();
         assertEquals(1, fresh.getGuideStep());
         UserContext.set(fresh.getId());

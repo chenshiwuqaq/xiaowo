@@ -57,7 +57,8 @@ def wait(proc, url, context=None):
 
 
 def verify(root, settings, sql):
-    if not os.environ.get("OLLAMA_MODELS"):
+    web = "--web-only" in sys.argv
+    if not web and not os.environ.get("OLLAMA_MODELS"):
         raise RuntimeError("Set OLLAMA_MODELS to an existing local model directory")
     # Give only the temporary accounts the server-side sync permission.
     result = sql(b"""USE newnote;
@@ -89,16 +90,17 @@ def verify(root, settings, sql):
                    MYNOTE_WEATHER_GEOCODINGURL="http://127.0.0.1:1/", MYNOTE_WEATHER_FORECASTURL="http://127.0.0.1:1/",
                    LOGGING_LEVEL_ORG_EXAMPLE_MYNOTE="INFO")
     with ExitStack() as stack:
-        llm = stack.enter_context(service([shutil.which("ollama"), "serve"], env, root, "ollama.log"))
         spring = stack.enter_context(service([java / "java.exe", "-Xmx512m", "-jar", jar], backend, root, "api.log"))
-        url = "http://" + env["OLLAMA_HOST"]
-        catalog = wait(llm, url + "/api/tags")
-        assert model in [m["name"] for m in catalog["models"]], "Local Qwen model missing"
-        request = urllib.request.Request(url + "/api/generate", json.dumps({"model":model,"prompt":"只回复好",
-            "stream":False,"options":{"num_predict":4}}).encode(), {"Content-Type":"application/json"})
-        with urllib.request.urlopen(request, timeout=120) as response:
-            assert json.load(response)["response"].strip()
-        print("Local Qwen inference OK", flush=True)
+        if not web:
+            llm = stack.enter_context(service([shutil.which("ollama"), "serve"], env, root, "ollama.log"))
+            url = "http://" + env["OLLAMA_HOST"]
+            catalog = wait(llm, url + "/api/tags")
+            assert model in [m["name"] for m in catalog["models"]], "Local Qwen model missing"
+            request = urllib.request.Request(url + "/api/generate", json.dumps({"model":model,"prompt":"只回复好",
+                "stream":False,"options":{"num_predict":4}}).encode(), {"Content-Type":"application/json"})
+            with urllib.request.urlopen(request, timeout=120) as response:
+                assert json.load(response)["response"].strip()
+            print("Local Qwen inference OK", flush=True)
         try:
             data = wait(spring, f"https://127.0.0.1:{api_port}/api/auth/providers", context)
             assert data["code"] == 200
@@ -108,6 +110,11 @@ def verify(root, settings, sql):
                     print(line.split(":")[:2])
             raise
         print("Spring HTTPS ready", flush=True)
+        if web:
+            subprocess.run(["node", "Mynote_UI/desktop/web-recovery.mjs", str(api_port), cert, root / "web"],
+                           cwd=ROOT.parent, check=True)
+            time.sleep(2)
+            return
         client = dict(os.environ, XW_LOCAL_PORT=str(api_port), XW_LOCAL_CERT=str(cert), XW_MODEL_PORT=str(model_port))
         while True:
             result = subprocess.run(["cargo", "test", "--manifest-path", "Mynote_UI/src-tauri/Cargo.toml",
