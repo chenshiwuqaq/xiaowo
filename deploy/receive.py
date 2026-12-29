@@ -1,7 +1,6 @@
 """Only command allowed to the unprivileged xwship account. Never run as root."""
 import fcntl
 import hashlib
-import json
 import os
 from pathlib import Path
 import re
@@ -10,12 +9,12 @@ import subprocess
 import sys
 import tempfile
 import time
-import urllib.request
 import zipfile
 
 BASE = Path('/opt/xiaowo/ci')
 LINK = BASE / 'active'
-HOST = '47.121.202.205'
+sys.path.append(str(Path(__file__).resolve().parent))  # python3 -I, root-owned directory
+from xiaowo_health import verify_release
 
 
 def validate(z):
@@ -41,22 +40,16 @@ def switch(target):
                    check=True, timeout=95)
 
 
-def verify(target):
-    http = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    def get(path):
-        request = urllib.request.Request('http://127.0.0.1' + path, headers={'Host': HOST})
-        with http.open(request, timeout=4) as response:
-            return response.read(2 << 20)
-    for _ in range(60):
-        try:
-            status = json.loads(get('/api/auth/check-account?account=xwhealth'))
-            if (status.get('code') == 200 and isinstance(status.get('data'), bool)
-                    and get('/') == (target / 'web/index.html').read_bytes()):
-                return
-        except (OSError, ValueError):
-            pass
-        time.sleep(2)
-    raise RuntimeError('Website or database unavailable')
+def activate_release(release, previous):
+    try:
+        switch(release)
+        verify_release(release)
+    except BaseException:
+        if LINK.resolve() == release:
+            switch(previous)
+            verify_release(previous)
+            print('RESTORED HTTPS', previous.name)
+        raise
 
 
 def receive():
@@ -87,13 +80,10 @@ def receive():
                 with zipfile.ZipFile(release / 'app.jar') as jar:
                     jar.getinfo('BOOT-INF/classes/application.yml')
                 (release / 'web/revision.txt').write_text(revision + '\n')
-                switch(release)
-                verify(release)
+                activate_release(release, previous)
             except BaseException:
                 if LINK.resolve() == release:
-                    switch(previous)
-                    verify(previous)
-                    print('Restored', previous.name)
+                    raise  # never delete a release that is still active
                 shutil.rmtree(release)
                 raise
     print('DEPLOYED', revision)

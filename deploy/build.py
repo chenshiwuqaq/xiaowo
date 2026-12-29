@@ -79,9 +79,13 @@ def package():
     bundle = OUT / 'xiaowo.zip'
     with ZipFile(bundle, 'w', ZIP_DEFLATED) as z:
         z.write(ROOT / 'deploy/install.py', '__main__.py')
+        for module in ('xiaowo_health.py', 'https.conf'):
+            z.write(ROOT / 'deploy' / module, module)
         z.write(OUT / 'app.jar', 'app.jar', ZIP_STORED)
         z.write(UI / 'nginx.conf', 'nginx.conf')
         z.writestr('init.sql', schema())
+        for script in ('12_windows_sync.sql', '13_recovery.sql'):
+            z.write(API / 'sql' / script, script)
         z.writestr('extensions.sql', '\n'.join(
             (API / 'sql' / name).read_text(encoding='utf-8-sig') for name in PLUGIN_SQL))
         for p in web.rglob('*'):

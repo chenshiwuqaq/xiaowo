@@ -12,6 +12,7 @@ fi
 test "$(getent passwd xwship | cut -d: -f6)" = /var/lib/xwship
 install -d -m 755 -o root -g root /var/lib/xwship /var/lib/xwship/.ssh
 install -d -m 755 -o xwship -g xwship /opt/xiaowo/ci
+install -m 644 -o root -g root /root/xiaowo_health.py /usr/local/lib/xiaowo_health.py
 install -m 644 -o root -g root /root/receive.py /usr/local/lib/xiaowo-receive.py
 python3 -m py_compile /usr/local/lib/xiaowo-receive.py
 echo 'xwship ALL=(root) NOPASSWD: /usr/bin/systemctl restart xiaowo.service' > /root/xwship.sudo

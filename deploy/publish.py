@@ -4,7 +4,7 @@ import hashlib
 from pathlib import Path
 import subprocess
 import sys
-import urllib.request
+from xiaowo_health import verify
 import zipfile
 
 from build import OUT, ROOT
@@ -24,7 +24,8 @@ def main():
     path = OUT / 'xiaowo.zip'
     with zipfile.ZipFile(path) as bundle:
         if bundle.testzip() or not {'app.jar', 'web/index.html', '__main__.py',
-                                   'extensions.sql', 'init.sql'}.issubset(bundle.namelist()):
+                                   'extensions.sql', 'init.sql', '12_windows_sync.sql', '13_recovery.sql',
+                                   'xiaowo_health.py', 'https.conf'}.issubset(bundle.namelist()):
             raise ValueError('Invalid bundle')
         index = bundle.read('web/index.html')
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -47,10 +48,8 @@ python3 -u "$file"
         subprocess.run(['ssh', '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
                         '-o', 'ConnectTimeout=12', 'root@' + HOST, command],
                        stdin=body, check=True, timeout=900)
-    with urllib.request.urlopen('http://' + HOST + '/', timeout=15) as response:
-        if response.read() != index:
-            raise RuntimeError('External homepage differs from the verified bundle')
-    print('Verified http://' + HOST + '/')
+    verify(index=index)
+    print('Verified https://' + HOST + '/')
 
 
 if __name__ == '__main__':

@@ -17,6 +17,8 @@ import time
 import urllib.request
 import zipfile
 
+from xiaowo_health import verify_release
+
 ROOT = Path('/opt/xiaowo')
 CURRENT = ROOT / 'current'
 ENV = Path('/etc/xiaowo.env')
@@ -108,7 +110,13 @@ SERVER_PORT=18081
           "GRANT SELECT, INSERT, UPDATE, DELETE ON xiaowo.* TO 'xiaowo_app'@'127.0.0.1'")
     if not (ROOT / 'initialized').exists():
         mysql(z.read('init.sql').decode(), 'xiaowo')
+        for script in ('12_windows_sync.sql', '13_recovery.sql'):
+            mysql(z.read(script).decode(), 'xiaowo')
         write(ROOT / 'initialized', '1\n')
+    if mysql("SELECT COUNT(*) FROM information_schema.columns WHERE table_schema='xiaowo' AND "
+             "((table_name='mn_note' AND column_name IN ('note_uid','revision')) OR "
+             "(table_name='mn_user' AND column_name IN ('session_version','recovery_hash')))", 'xiaowo') != '4':
+        raise RuntimeError('Complete the backed-up sync and recovery migrations before installing')
     mysql(z.read('extensions.sql').decode(), 'xiaowo')
     print('Database tables:', mysql("SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='xiaowo'"))
 
@@ -154,7 +162,10 @@ def activate(target):
     tmp = ROOT / 'next'
     tmp.unlink(missing_ok=True)
     tmp.symlink_to(target)
-    tmp.replace(CURRENT)
+    # Keep the Jenkins indirection intact. The root-owned link must not be
+    # redirected through an arbitrary symlink supplied by a release.
+    ci_link = ROOT / 'ci' / 'active'
+    tmp.replace(ci_link if CURRENT.is_symlink() and CURRENT.readlink() == ci_link else CURRENT)
     run('systemctl', 'restart', 'xiaowo')
 
 
@@ -173,17 +184,26 @@ def health(port, attempts):
     raise RuntimeError(f'HTTP database check failed on {port}')
 
 
+def site_config(z):
+    app = z.read('nginx.conf').decode()
+    body = re.fullmatch(r'\s*server\s*\{\s*listen\s+80;\s*server_name\s+_;\s*(.*)\}\s*',
+                        re.sub(r'(?m)^\s*#.*$', '', app), re.S)
+    if not body:
+        raise RuntimeError('Unexpected application Nginx template')
+    locations = body[1].replace('backend:8080', '127.0.0.1:18081')
+    locations = locations.replace('/usr/share/nginx/html', (CURRENT / 'web').as_posix())
+    site = z.read('https.conf').decode().replace('# APP_LOCATIONS', locations.rstrip())
+    if not all(item in site for item in ('listen 443 ssl', 'return 308 https://' + IP,
+                                           '/.well-known/acme-challenge/', '127.0.0.1:18081')):
+        raise RuntimeError('Incomplete HTTPS template')
+    return site
+
+
 def nginx(z):
-    site = z.read('nginx.conf').decode().replace('backend:8080', '127.0.0.1:18081')
-    site = site.replace('/usr/share/nginx/html', str(CURRENT / 'web'))
-    site = re.sub(r'server_name\s+_;', 'server_name ' + IP + ';', site)
-    # Email + account alone is insufficient proof of ownership for public resets.
-    site = site.replace('location ^~ /api/ {', '''location = /api/auth/reset-password { return 403; }
-    location ^~ /api/ {''')
-    write(SITE, site)
+    write(SITE, site_config(z))
     original = MAIN.read_text()
     old = r'(?m)^([ \t]*listen\s+8080\s*;[^\n]*\n[ \t]*server_name\s+47\.121\.202\.205\s*;[^\n]*\n)(?=[ \t]*root\s+/note/note-ui/dist;)'
-    changed = re.sub(old, r'\1        return 302 http://' + IP + r'$request_uri;\n', original)
+    changed = re.sub(old, r'\1        return 302 https://' + IP + r'$request_uri;\n', original)
     if changed != original:
         backup = ROOT / 'nginx.conf.before-xiaowo'
         if not backup.exists():
@@ -198,6 +218,13 @@ def deploy(z):
     previous = CURRENT.resolve() if CURRENT.is_symlink() else None
     if not previous and (SITE.exists() or UNIT.exists()):
         raise RuntimeError('Unmanaged site/service found')
+    site_config(z)
+    tls = Path('/etc/xiaowo-acme/live') / IP
+    for name in ('fullchain.pem', 'privkey.pem'):
+        if not (tls / name).stat().st_size:
+            raise RuntimeError('Provision HTTPS before deployment')
+    if previous:
+        verify_release(previous, attempts=2)
     try:
         runtime()
     except (OSError, TimeoutError) as exc:
@@ -210,16 +237,17 @@ def deploy(z):
     for name in z.namelist():
         if name == 'app.jar' or name.startswith('web/'):
             z.extract(name, release)
+    switch_release(z, release, previous)
+
+
+def switch_release(z, release, previous):
     saved = {p: p.read_bytes() if p.exists() else None for p in [MAIN, SITE, UNIT]}
     try:
         service()
         activate(release)
         health(18081, 60)
         nginx(z)
-        health(80, 6)
-        req = urllib.request.Request('http://127.0.0.1/', headers={'Host': IP})
-        if HTTP.open(req, timeout=5).read() != z.read('web/index.html'):
-            raise RuntimeError('Unexpected public page')
+        verify_release(release, attempts=6)
         run('systemctl', 'enable', 'xiaowo')
         print('READY', IP, release.name)
     except Exception:
@@ -236,6 +264,9 @@ def deploy(z):
             CURRENT.unlink(missing_ok=True)
         run('nginx', '-t')
         run('systemctl', 'reload', 'nginx')
+        if previous:
+            verify_release(previous)
+            print('RESTORED HTTPS', previous.name)
         raise
 
 
@@ -244,4 +275,11 @@ if __name__ == '__main__':
     ROOT.mkdir(exist_ok=True)
     with (ROOT / 'deploy.lock').open('a') as lock, zipfile.ZipFile(sys.argv[0]) as archive:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        deploy(archive)
+        ci_lock = ROOT / 'ci' / 'lock'
+        if (ROOT / 'ci').is_dir():
+            # Never create or truncate a path controlled by the unprivileged receiver.
+            with ci_lock.open('rb') as guard:
+                fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                deploy(archive)
+        else:
+            deploy(archive)

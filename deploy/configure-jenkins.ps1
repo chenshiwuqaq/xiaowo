@@ -96,6 +96,7 @@ try {
     $line=Get-Content -LiteralPath $reflog -Encoding UTF8 -Tail 1
     if ($line -cnotmatch '^[0-9a-f]{40} ([0-9a-f]{40}) ') {throw 'Invalid origin/master reflog'}
     [IO.File]::WriteAllText("$base\last-push",$Matches[1])
+    Copy-Item -LiteralPath "$PSScriptRoot\xiaowo_health.py" -Destination "$base\xiaowo_health.py" -Force
     Copy-Item -LiteralPath "$PSScriptRoot\ci.py" -Destination "$base\ci.py" -Force
     Register-ScheduledTask -TaskName $task -Description 'Xiaowo CI worker' -Action $action -Principal $user -Settings $settings -Force | Out-Null
     New-Item -ItemType Directory -Force -Path $job | Out-Null

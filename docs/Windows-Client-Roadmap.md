@@ -1,20 +1,20 @@
 # 小窝笔记 Windows 客户端优化与功能完善方案
 
-**1.0.0-rc.3 已完成本地候选构建，尚未上线。** 程序提交 `ad7bfc5`。已用隔离 MySQL、HTTPS 后端、WebView2 和本地 Qwen 验证注册、重置密码、资料、夜间模式、模型配置、伴写、多轮对话与选区改写。现网仍返回旧版同步能力。详见 [对照表与验收记录](Windows-Preview-1.0.0-rc.3.md)。
+**1.0.0-rc.4 已完成本地候选构建。** 网页和 Windows 共用密保问题找回流程，已完成 HTTPS 发布和回退演练。Windows 尚未签名，仍需完成 R01–R03。详见 [本轮验收记录](Windows-Preview-1.0.0-rc.4.md)。
 
 共 26 项任务。P0 覆盖同步和日常编辑，P1 补齐首页、设置、AI 和插件，P2 完善逻辑图与引导。R01–R03 是正式发布前的检查项。
 
 | 项目 | 约定 |
 | --- | --- |
-| 开发基线 | Windows x64 候选版 1.0.0-rc.3，分支 `feature/windows-client`，程序提交 `ad7bfc5`，本机库 v5 |
+| 开发基线 | Windows x64 候选版 1.0.0-rc.4，分支 `feature/windows-client`，程序提交 `ab0da17`，本机库 v5 |
 | 交付目标 | 日常写作、整理、恢复和常用在线功能可在客户端内完成。断网时已下载的笔记仍可读写、检索、导出 |
-| 服务现状 | 上次联调地址为 `https://47.121.202.205`。当时仅支持旧接口。下次开发先核实能力，不能根据版本号推断服务已经升级 |
+| 服务现状 | 联调地址为 `https://47.121.202.205`。按账号读取协议能力和可写状态，不能仅根据版本号判断 |
 | 版本安排 | 下文版本号和顺序为建议。任务框表示后续工作或补验，已有功能沿用现有代码 |
-| 发布约定 | 生产数据库迁移、发布网页与后端、开放正式双向写入，均待用户确认。不要推送 master 触发 Jenkins |
+| 发布约定 | 本次已获准分步升级生产服务。Jenkins 只发布网页和后端，严格同步先限于联调账号，Windows 正式发布需完成验收 |
 
 ## 1. 下次开发直接使用
 
-> 请按 `docs/Windows-Client-Roadmap.md` 继续开发小窝 Windows 客户端。先看当前分支、未提交改动、内测记录和任务勾选状态，保护已有改动。先复跑 1.0.0-rc.3 的合成样例和隔离窗口，再按第 5 节的待办补验。使用合成笔记，正式 HTTPS 联调使用已授权的独立测试账号。服务仍为旧版时保留兼容模式，用固定样例验证新版协议，继续做不依赖生产升级的功能。不要操作私人笔记、调用付费模型、执行外部插件、迁移生产数据库或发布。每完成一项，记录修改、验收证据和未通过项。完成一个可试用版本后，更新版本号、生成 x64 免安装版和安装包，核对摘要并报告路径。正式迁移和发布前另行确认。
+> 请按 `docs/Windows-Client-Roadmap.md` 继续开发小窝 Windows 客户端。先看当前分支、未提交改动、内测记录和任务勾选状态，保护已有改动。先复跑 1.0.0-rc.4 的合成样例和隔离窗口，再按第 5 节的待办补验。使用合成笔记，正式 HTTPS 联调使用已授权的独立测试账号。服务仍为旧版时保留兼容模式，用固定样例验证新版协议，继续做不依赖生产升级的功能。不要操作私人笔记、调用付费模型、执行外部插件或在未经授权的账号上测试写入。每完成一项，记录修改、验收证据和未通过项。完成一个可试用版本后，更新版本号、生成 x64 免安装版和安装包，核对摘要并报告路径。
 
 **接手时按顺序阅读**
 
@@ -163,7 +163,7 @@ python MyNote/tools/test_windows_sync.py
 | 2026-12-28 · ad7bfc5 | H03–H04、A01–A02 | 临时 MySQL 5.7、HTTPS、WebView2、Qwen 4B | 注册、重置正反例、简介、夜间模式、模型检查正反例、按功能选择、灰字放弃与接受、两轮对话、选区润色取消通过。核对同一会话记录和采纳后正文 | 邮箱归属验证、图片上传、生产服务适配 |
 | 同上 | S06、U03、R01–R03 部分 | 三档 Chrome、真实窗口、x64 两包 | 各 43 项，万篇库从创建窗口到可编辑 1.32 秒，10 项 MySQL 集成测试、两包哈希与内嵌资源通过 | 正式服务仍返回旧协议。待签名、干净系统验收与两端迁移演练 |
 
-最新复测步骤见 [1.0.0-rc.3 说明](Windows-Preview-1.0.0-rc.3.md)。上轮汇总和复测方法见 [0.3.0 内测说明](Windows-Preview-0.3.0.md)。Rust 用例位于 [protocol_tests.rs](../Mynote_UI/src-tauri/src/protocol_tests.rs)，桌面逻辑见 [workspace.test.mjs](../Mynote_UI/desktop/workspace.test.mjs)，窗口样例见 [smoke.mjs](../Mynote_UI/desktop/smoke.mjs)，服务端用例见 [SyncIntegrationTest.java](../MyNote/src/test/java/org/example/mynote/service/SyncIntegrationTest.java)。请依次执行桌面构建和原生编译，避免清理 dist 时原生编译正在嵌入资源。
+最新复测步骤见 [1.0.0-rc.4 说明](Windows-Preview-1.0.0-rc.4.md)。上轮汇总和复测方法见 [0.3.0 内测说明](Windows-Preview-0.3.0.md)。Rust 用例位于 [protocol_tests.rs](../Mynote_UI/src-tauri/src/protocol_tests.rs)，桌面逻辑见 [workspace.test.mjs](../Mynote_UI/desktop/workspace.test.mjs)，窗口样例见 [smoke.mjs](../Mynote_UI/desktop/smoke.mjs)，服务端用例见 [SyncIntegrationTest.java](../MyNote/src/test/java/org/example/mynote/service/SyncIntegrationTest.java)。请依次执行桌面构建和原生编译，避免清理 dist 时原生编译正在嵌入资源。
 
 ## 6. 生产迁移、发布与回退
 

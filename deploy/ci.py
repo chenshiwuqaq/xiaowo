@@ -1,7 +1,6 @@
 """Per-user Windows worker for the local Jenkins job. No Jenkins or GitHub tokens."""
 from pathlib import Path
 import hashlib
-import json
 import os
 import re
 import shutil
@@ -56,13 +55,10 @@ def repack(source, dest):
 
 
 def check_site(revision):
-    client = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    def read(path):
-        with client.open('http://' + HOST + path, timeout=15) as r:
-            return r.read(5000)
-    if (read('/revision.txt?v=' + revision).decode().strip() != revision
-            or json.loads(read('/api/auth/check-account?account=xwhealth'))['code'] != 200):
-        raise RuntimeError('External validation failed')
+    sys.path.append(str(HOME))  # the scheduled worker runs with -I
+    from xiaowo_health import verify
+    verify(revision=revision)
+    print('Public HTTPS, database and redirect OK', revision, flush=True)
 
 
 PUSH_LOG = Path(r'E:\deskTop\xiaowo\.git\logs\refs\remotes\origin\master')
