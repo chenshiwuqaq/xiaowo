@@ -22,7 +22,11 @@ def request(path, *, local=False, secure=True):
     else:
         conn = HTTPConnection('127.0.0.1' if local else HOST, timeout=10)
     try:
-        conn.request('GET', path, headers={'Host': HOST})
+        headers = {'Host': HOST}
+        if secure and path == CHECK:
+            # Exercise the same Origin check as a browser POST without writing data.
+            headers['Origin'] = 'https://' + HOST
+        conn.request('GET', path, headers=headers)
         response = conn.getresponse()
         return response.status, response.getheader('Location'), response.read(2 << 20)
     finally:

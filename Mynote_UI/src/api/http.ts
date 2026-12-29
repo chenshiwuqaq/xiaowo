@@ -87,11 +87,17 @@ export async function request<T>(config: AxiosRequestConfig): Promise<T> {
     const response = await http.request<ApiResponse<T>>(config)
     body = response.data
   } catch (error) {
-    const message =
-      axios.isAxiosError(error) && error.code === 'ECONNABORTED'
-        ? '请求超时，后端是不是没启动？'
-        : '连不上后端服务（默认 http://127.0.0.1:8080）'
-    throw new ApiError(CODE.PARAM_ERROR, message)
+    if (axios.isAxiosError(error)) {
+      if (error.response) {
+        const { status } = error.response
+        const message = status === 403 ? '服务器拒绝了请求' : '请求失败，请稍后重试'
+        throw new ApiError(status, `${message}（HTTP ${status}）`)
+      }
+      if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
+        throw new ApiError(CODE.PARAM_ERROR, '请求超时，请稍后重试')
+      }
+    }
+    throw new ApiError(CODE.PARAM_ERROR, '无法连接服务器，请检查网络后重试')
   }
 
   if (!body || typeof body.code !== 'number') {

@@ -28,7 +28,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class Api(BaseHTTPRequestHandler):
     def do_GET(self):
-        self.send_response(200 if self.path == health.CHECK else 404)
+        valid = (self.path == health.CHECK
+                 and self.headers.get('Origin') == 'https://' + health.HOST
+                 and self.headers.get('X-Forwarded-Proto') == 'https'
+                 and self.headers.get('Host') == health.HOST)
+        self.send_response(200 if valid else 403)
         self.end_headers()
         self.wfile.write(b'{"code":200,"data":true}')
 
@@ -149,7 +153,7 @@ def rehearse(root, api):
             stack.enter_context(patch.multiple(install, activate=switch, verify_release=verify,
                                                MAIN=base / 'main', SITE=base / 'site.conf', UNIT=base / 'unit'))
             test_flow('Installer', lambda target, previous: install.switch_release(None, target, previous))
-            assert config.read_text() == site + '# release b\n'
+            assert config.read_bytes() == (site + '# release b\n').encode()
             verify(new)
     finally:
         if server.poll() is None:

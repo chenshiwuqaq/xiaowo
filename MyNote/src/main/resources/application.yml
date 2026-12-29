@@ -1,11 +1,15 @@
 server:
   port: 8080
+  # 本机 Nginx 终止 TLS，用它覆盖写入的 X-Forwarded-Proto 还原浏览器的协议和端口。
+  forward-headers-strategy: native
   servlet:
     encoding:
       charset: UTF-8
       force: true
   tomcat:
     uri-encoding: UTF-8
+    remoteip:
+      internal-proxies: '127\.0\.0\.1|0:0:0:0:0:0:0:1|::1'
 
 spring:
   sql:
