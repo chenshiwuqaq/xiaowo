@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
         <b v-else>{{ nickname.slice(0, 1) }}</b>
         <div>
           <strong>{{ nickname }}</strong
-          ><small>{{ account.profile?.account || (cloud ? '小窝账号' : '本机笔记') }}</small>
+          ><small>{{ account.profile?.account || (cloud ? '栖迟账号' : '本机笔记') }}</small>
         </div>
       </div>
       <button
@@ -102,7 +102,7 @@ onBeforeUnmount(() => {
         <Monitor />
         <h2>{{ tabs.find((t) => t.id === section)?.title }}</h2>
         <p>
-          {{ cloud ? '恢复连接后即可查看并更新账号设置。' : '登录小窝账号后，即可管理个人资料和云端偏好。' }}
+          {{ cloud ? '恢复连接后即可查看并更新账号设置。' : '登录栖迟账号后，即可管理个人资料和云端偏好。' }}
         </p>
         <button class="btn btn--primary" @click="emit('connect')">
           {{ cloud ? '恢复连接' : '切换账号' }}

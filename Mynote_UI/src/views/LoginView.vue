@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CompanionArt from '@/components/CompanionArt.vue'
 /**
  * 登录 / 注册 / 找回密码三合一页。
  *
@@ -304,16 +305,6 @@ function toggleLamp() {
         </template>
       </div>
 
-      <template v-if="themeStore.mascot === 'lantern'">
-        <div class="lantern"><div class="lantern-body"></div></div>
-      </template>
-      <template v-else-if="themeStore.mascot === 'bird'">
-        <div class="bird"></div>
-      </template>
-      <template v-else-if="themeStore.mascot === 'nest'">
-        <div class="nest"><span class="egg"></span><span class="egg"></span></div>
-      </template>
-
       <template v-if="isNight">
         <b class="star star--1"></b>
         <b class="star star--2"></b>
@@ -325,9 +316,9 @@ function toggleLamp() {
       </div>
 
       <header class="brand">
-        <span class="logo">窝</span>
+        <img class="logo" src="@/assets/qichi.svg" alt="" />
         <div>
-          <h1>小窝笔记</h1>
+          <h1>栖迟</h1>
           <p class="tag">一个懂你笔尖动静的小站</p>
         </div>
       </header>
@@ -335,6 +326,10 @@ function toggleLamp() {
       <div class="greeting anim-fade-up">
         <h2>{{ greetLine }}</h2>
         <p class="muted">随时记录，离线也能继续写。</p>
+      </div>
+
+      <div class="companion">
+        <CompanionArt v-if="themeStore.mascot !== 'none'" :kind="themeStore.mascot" class="alive" />
       </div>
 
       <footer class="looks">
@@ -553,20 +548,7 @@ function toggleLamp() {
   gap: var(--sp-3);
 }
 
-.logo {
-  width: 44px;
-  height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--r-md);
-  background: var(--brand-base);
-  color: var(--ink-inverse);
-  font-family: var(--font-round);
-  font-size: 22px;
-  font-weight: 700;
-  box-shadow: var(--sh-brand);
-}
+.logo { width: 46px; height: 46px; }
 
 .brand h1 {
   font-family: var(--font-round);
@@ -714,118 +696,13 @@ function toggleLamp() {
 .wstar:nth-of-type(2) { left: 66%; top: 38%; }
 .wstar:nth-of-type(3) { left: 30%; top: 46%; animation-delay: 0.9s; }
 
-/* ---------- CSS 装饰：挂灯 / 小鸟 / 巢（跟随 themeStore.mascot） ---------- */
-.lantern {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  right: clamp(150px, 18vw, 250px);
-  animation: sway 6s ease-in-out infinite;
-  transform-origin: 50% 0;
-}
-
-.lantern::before {
-  content: '';
-  display: block;
-  width: 2px;
-  height: 56px;
-  margin: 0 auto;
-  background: var(--brand-line);
-}
-
-.lantern-body {
+.companion {
   position: relative;
-  width: 34px;
-  height: 40px;
-  margin: 0 auto;
-  border-radius: 46% / 50%;
-  background: radial-gradient(
-    circle at 50% 30%,
-    color-mix(in srgb, var(--peach) 85%, transparent),
-    var(--brand-base)
-  );
-  box-shadow:
-    0 0 26px color-mix(in srgb, var(--peach) 35%, transparent),
-    inset 0 -6px 10px color-mix(in srgb, var(--brand-deep) 45%, transparent);
-  animation: breathe 4.5s var(--ease) infinite;
+  display: grid;
+  place-items: center;
+  margin-block: auto;
+  --art-size: clamp(148px, min(28vw, 32vh), 310px);
 }
-
-.lantern-body::before,
-.lantern-body::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 12px;
-  height: 5px;
-  border-radius: var(--r-sm);
-  background: var(--brand-deep);
-}
-
-.lantern-body::before { top: -5px; }
-.lantern-body::after { bottom: -5px; }
-
-.bird {
-  position: absolute;
-  z-index: 1;
-  top: 240px;
-  right: clamp(40px, 12vw, 160px);
-  width: 46px;
-  height: 34px;
-  border-radius: 50% 50% 45% 45%;
-  background: var(--brand-soft-strong);
-  border: 2px solid var(--brand-line);
-  animation: bob 3s ease-in-out infinite;
-}
-
-.bird::before {
-  content: '';
-  position: absolute;
-  right: -10px;
-  top: 12px;
-  width: 0;
-  height: 0;
-  border-left: 9px solid var(--peach);
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-}
-
-.bird::after {
-  content: '';
-  position: absolute;
-  right: 10px;
-  top: 9px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--ink-2);
-}
-
-.nest {
-  position: absolute;
-  z-index: 1;
-  top: 250px;
-  right: clamp(40px, 12vw, 160px);
-  width: 72px;
-  height: 32px;
-  border: 3px solid var(--brand-line);
-  border-top: none;
-  border-radius: 6px 6px 36px 36px;
-  background: linear-gradient(180deg, var(--brand-soft), var(--paper-raised));
-}
-
-.egg {
-  position: absolute;
-  top: -8px;
-  width: 16px;
-  height: 20px;
-  border-radius: 50% 50% 46% 46%;
-  background: var(--paper-raised);
-  border: 2px solid var(--paper-line);
-}
-
-.egg:nth-child(1) { left: 14px; transform: rotate(-8deg); }
-.egg:nth-child(2) { left: 36px; transform: rotate(6deg); }
 
 /* ---------- CSS 装饰：星点与漂浮微粒 ---------- */
 .star {
@@ -1025,16 +902,6 @@ function toggleLamp() {
 }
 
 /* ---------- 本地动效（float-up / breathe 来自 base.css） ---------- */
-@keyframes sway {
-  0%, 100% { transform: rotate(-3deg); }
-  50% { transform: rotate(3deg); }
-}
-
-@keyframes bob {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
-}
-
 @keyframes twinkle {
   0%, 100% { opacity: 0.15; transform: scale(0.8); }
   50% { opacity: 0.95; transform: scale(1.2); }
@@ -1058,10 +925,7 @@ function toggleLamp() {
     transform-origin: top right;
   }
 
-  .lantern { right: clamp(120px, 30vw, 190px); }
-
-  .bird,
-  .nest { top: auto; bottom: 96px; }
+  .companion { --art-size: 110px; }
 
   .greeting {
     margin-top: var(--sp-5);

@@ -161,7 +161,7 @@ heading ## 行动清单`,
   {
     id: 'mcp',
     label: 'MCP 工具',
-    summary: '连接你自己部署的 MCP 服务（Streamable HTTP），把它提供的工具接入小窝。公开包只保存工具定义，个人地址单独绑定，逻辑运行在你的服务里。',
+    summary: '连接你自己部署的 MCP 服务（Streamable HTTP），把它提供的工具接入栖迟。公开包只保存工具定义，个人地址单独绑定，逻辑运行在你的服务里。',
     glossary: [
       { term: 'endpoint', text: '你的 MCP 服务地址；必须是 HTTPS（本地示例可用 http://127.0.0.1），并加入部署端的 XIAOWO_PLUGIN_ENDPOINTS' },
       { term: 'permissions', text: 'MCP 插件只支持 network 权限' },
@@ -197,7 +197,7 @@ heading ## 行动清单`,
         notes: [
           'endpoint 指向你的服务；仅用于核对服务定义，不要在里面写令牌或密码。',
           'permissions 只能是 ["network"]，地址必须由部署者加入 XIAOWO_PLUGIN_ENDPOINTS 白名单。',
-          'tools 由「连接 MCP」向服务端发现后勾选，小窝会在创建版本时再次核对工具定义。',
+          'tools 由「连接 MCP」向服务端发现后勾选，栖迟会在创建版本时再次核对工具定义。',
           '服务端示例见 MyNote/tools/mcp/writing_server.py（Python 标准库即可）；每次执行前会预览并等待你确认，远程服务行为可能变化，只安装可信来源。',
         ],
       },

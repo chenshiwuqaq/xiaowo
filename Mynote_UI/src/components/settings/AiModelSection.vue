@@ -346,7 +346,7 @@ function keyText(cfg: AiConfig): string {
       </svg>
       <div>
         <p class="privacy__main">笔记内容与上下文会发送给你所选的模型服务商。</p>
-        <p class="muted tiny">密钥由小窝服务器加密保存。文本留存规则以模型服务商条款为准。</p>
+        <p class="muted tiny">密钥由栖迟服务器加密保存。文本留存规则以模型服务商条款为准。</p>
       </div>
     </div>
 

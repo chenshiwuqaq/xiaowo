@@ -14,7 +14,7 @@ fn origin() -> &'static str {
     PRODUCTION
 }
 pub const EXPIRED: &str = "登录已过期，请重新验证。本机文稿已保留";
-const UNAVAILABLE: &str = "无法连接小窝 HTTPS 服务，请检查网络、系统时间和证书";
+const UNAVAILABLE: &str = "无法连接栖迟 HTTPS 服务，请检查网络、系统时间和证书";
 const MAX: u64 = 96 * 1024 * 1024;
 #[derive(Serialize, Deserialize, Clone)]
 pub struct Credentials {

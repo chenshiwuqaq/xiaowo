@@ -12,7 +12,7 @@ const router = useRouter()
       <h1 class="nf__title">这间屋子还没有笔记</h1>
       <p class="muted">地址可能写错了，或者那篇笔记已经被收进回收站。</p>
       <div class="nf__actions">
-        <button class="btn btn--primary" type="button" @click="router.push('/home')">回小窝看看</button>
+        <button class="btn btn--primary" type="button" @click="router.push('/home')">回栖迟看看</button>
         <button class="btn" type="button" @click="router.push('/notes')">去书写页</button>
       </div>
     </div>

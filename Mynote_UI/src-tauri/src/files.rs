@@ -191,7 +191,7 @@ pub fn export(c: &Connection, q: &Value) -> Result<Value> {
     let zip = with_images || (q["id"].is_null() && q["draft"].is_null());
     let suffix = if zip { "zip" } else { ext };
     let title = if docs.len() > 1 {
-        "小窝笔记"
+        "栖迟笔记"
     } else {
         &docs[0].title
     };

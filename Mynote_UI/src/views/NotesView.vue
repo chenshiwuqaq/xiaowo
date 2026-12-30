@@ -18,6 +18,7 @@ import { initMermaid, renderMermaid } from '@/utils/mermaid'
 import type { Diagram, FolderNode, NoteItem, NoteScope, RewritePreview } from '@/api/types'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import FolderTree from '@/components/notes/FolderTree.vue'
+import ShareNote from '@/components/notes/ShareNote.vue'
 import NoteEditor from '@/components/notes/NoteEditor.vue'
 import AiPanel from '@/components/notes/AiPanel.vue'
 import { useNotesStore } from '@/stores/notes'
@@ -81,22 +82,16 @@ onMounted(async () => {
   if (testingExtension) {
     ElMessage.info('打开或新建一篇测试笔记，助手会优先显示所选扩展。')
   }
-  // 从主页跳转过来的 ?open=id，直接打开对应笔记，并把目录切到该笔记所在位置
-  const openId = Number(route.query.open)
-  if (Number.isFinite(openId) && openId > 0) {
-    await openNote(openId)
-    if (notes.current) {
-      notes.activeFolderId = notes.current.folderId
-      await notes.loadNotes()
-    }
-    router.replace({ path: '/notes' })
-  }
+  if (route.name !== 'notes') return
+  ready = true
+  if (route.query.open == null && notes.current) await showAddress(notes.current.id, true)
+  else await followAddress()
 })
 
 onBeforeUnmount(() => {
   if (searchTimer) clearTimeout(searchTimer)
   if (autoSaveTimer) clearTimeout(autoSaveTimer)
-  // 离开页面（如点小窝切换路由）时若还有未保存的改动，立即落库，避免正文在防抖触发前被丢弃
+  // 离开页面（如点栖迟切换路由）时若还有未保存的改动，立即落库，避免正文在防抖触发前被丢弃
   if (!pendingSave && notes.dirty && notes.current?.id) {
     void saveCurrent().catch(() => undefined)
   }
@@ -116,6 +111,8 @@ watch(() => notes.current?.id, () => {
   notes.setSelection('')
   syncFromCurrent()
   cancelRewrite()
+  if (ready && !notes.current && route.name === 'notes' && route.query.open != null)
+    void showAddress(undefined, true)
 }, { flush: 'sync' })
 
 const switching = ref(false)
@@ -134,18 +131,46 @@ async function switchTo(load: () => Promise<unknown>) {
   }
 }
 
-// 快速连点时串行打开，只保留最后一次目标，避免慢响应覆盖新笔记。
-let queuedOpen: number | undefined
+// 地址是切换笔记的入口，兼容首页原来的 ?open= 链接，保留扩展测试参数。
+let ready = false
+function showAddress(id?: number, replace = false) {
+  return router[replace ? 'replace' : 'push']({
+    name: 'notes', query: { ...route.query, open: id == null ? undefined : String(id) },
+  })
+}
+
+watch(() => route.query.open, () => {
+  if (ready && route.name === 'notes') void followAddress()
+})
+
+// 快速点击或前进、后退时串行读取，慢请求完成后再核对最新地址。
 let opening = false
-async function openNote(id: number) {
-  queuedOpen = id
+async function followAddress() {
   if (opening) return
   opening = true
   try {
-    while (queuedOpen != null) {
-      const next = queuedOpen
-      queuedOpen = undefined
-      await switchTo(() => notes.openNote(next))
+    while (route.name === 'notes') {
+      const raw = route.query.open
+      const id = raw == null ? undefined : Number(raw)
+      if (raw == null && !notes.current) return
+      if (id && id === notes.current?.id) return
+      try {
+        if (id != null && (!Number.isSafeInteger(id) || id < 1)) throw Error('笔记地址无效')
+        await switchTo(async () => {
+          if (id == null) return notes.closeNote()
+          const note = await notes.openNote(id)
+          if (note && notes.activeFolderId !== note.folderId && !notes.keyword && !notes.filterTagId) {
+            notes.activeFolderId = note.folderId
+            await notes.loadNotes()
+          }
+        })
+      } catch (e) {
+        ElMessage.error(e instanceof Error ? e.message : '无法打开这篇笔记')
+      }
+      if (route.query.open === raw) {
+        if (notes.current?.id !== id) await showAddress(notes.current?.id, true)
+        return
+      }
     }
   } finally {
     opening = false
@@ -153,7 +178,10 @@ async function openNote(id: number) {
 }
 
 async function createNote(folderId?: number, noteType?: number) {
-  await switchTo(() => notes.createNote({ folderId, noteType }))
+  await switchTo(async () => {
+    await notes.createNote({ folderId, noteType })
+    await showAddress(notes.current?.id)
+  })
 }
 
 // ---------- 保存（防抖自动 + Ctrl+S 手动） ----------
@@ -980,7 +1008,7 @@ const DIAGRAM_TYPES = [
           <label class="row__check" @click.stop>
             <input type="checkbox" :checked="selectedIds.has(item.id)" @change="toggleSelect(item.id)" />
           </label>
-          <button type="button" class="row__main" @click="openNote(item.id)">
+          <button type="button" class="row__main" @click="showAddress(item.id)">
             <span class="row__title-line">
               <strong class="row__title" v-tooltip="item.title || '（无标题）'">{{ item.title || '（无标题）' }}</strong>
               <span class="chip">{{ item.noteTypeName }}</span>
@@ -1028,6 +1056,7 @@ const DIAGRAM_TYPES = [
             <span v-else class="muted ok">{{ notes.lastSavedAt ? `已保存 ${notes.lastSavedAt}` : '' }}</span>
             <button type="button" class="btn btn--sm btn--primary" :disabled="notes.saving" @click="saveCurrent()">保存</button>
           </div>
+          <ShareNote :key="notes.current.id" :id="notes.current.id" v-model:shared="notes.current.shared" :flush="flushChanges" />
           <div class="work__export">
             <button type="button" class="btn btn--sm" @click="exportMenuOpen = !exportMenuOpen">导出 ▾</button>
             <div v-if="exportMenuOpen" class="export-menu">

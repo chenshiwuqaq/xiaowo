@@ -57,9 +57,9 @@ defineExpose({ check, checking })
 
 <template>
   <section v-if="available && !installing" class="shared update-notice" role="status">
-    <strong><Download /> 小窝 {{ available.version }} 可更新</strong>
+    <strong><Download /> 栖迟 {{ available.version }} 可更新</strong>
     <p v-if="available.notes">{{ available.notes }}</p>
-    <small>约 {{ Math.ceil(available.size / 1048576) }} MB · 保存本机笔记后将重启小窝</small>
+    <small>约 {{ Math.ceil(available.size / 1048576) }} MB · 保存本机笔记后将重启栖迟</small>
     <p v-if="problem" class="problem" role="alert">{{ problem }}</p>
     <footer>
       <button class="btn btn--ghost" @click="available = undefined">稍后</button>
@@ -67,10 +67,10 @@ defineExpose({ check, checking })
       <button class="btn btn--primary" :disabled="checking" @click="install">下载并重启</button>
     </footer>
   </section>
-  <dialog ref="dialog" class="shared update-progress" aria-label="更新小窝" @cancel.prevent>
+  <dialog ref="dialog" class="shared update-progress" aria-label="更新栖迟" @cancel.prevent>
     <strong aria-live="polite">{{ status }}</strong>
     <progress :value="progress || undefined" max="100" />
-    <small>更新期间请保持小窝打开</small>
+    <small>更新期间请保持栖迟打开</small>
   </dialog>
 </template>
 

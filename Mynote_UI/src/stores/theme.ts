@@ -5,8 +5,14 @@ import { computed, ref, watch, inject } from 'vue'
 /** 可选装饰图案，与 styles/base.css 里的 .pattern-* 一一对应 */
 export type PatternKey = 'none' | 'dot' | 'grid' | 'star' | 'cloud' | 'ruled'
 
-/** 吉祥物：小窝的陪伴角色，空状态与 AI 思考时出现 */
-export type MascotKey = 'lantern' | 'bird' | 'nest' | 'none'
+export const mascots = [
+  { key: 'lantern', name: '梅枝灯', desc: '留一盏灯，照几行字' },
+  { key: 'bird', name: '枝头雀', desc: '听花间一声啼' },
+  { key: 'nest', name: '暖巢', desc: '相依入梦的雏鸟' },
+  { key: 'rabbit', name: '抱月兔', desc: '枕一弯月入眠' },
+  { key: 'none', name: '不显示', desc: '安安静静写字' },
+] as const
+export type MascotKey = typeof mascots[number]['key']
 
 /**
  * 主题状态。

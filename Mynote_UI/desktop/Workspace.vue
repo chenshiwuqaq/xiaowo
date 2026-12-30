@@ -450,7 +450,7 @@ const date = (v: number) =>
         </button>
       </template>
     </LoginView>
-    <p class="launch" v-else>正在打开小窝…</p>
+    <p class="launch" v-else>正在打开栖迟…</p>
   </section>
   <main
     v-else
@@ -464,7 +464,7 @@ const date = (v: number) =>
           <path d="M10 20 22 10l12 10v11a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2Z" fill="#fff8ea" />
           <path d="M14 21q5-1 8 2 3-3 8-2v8q-5-1-8-2Z" fill="var(--brand-base)" />
           <path d="M22 22v10" stroke="#fff8ea" stroke-width="1.5" /></svg
-        >小窝
+        >栖迟
       </div>
       <button
         v-for="m in menus"
@@ -530,7 +530,7 @@ const date = (v: number) =>
         <template #device>
           <div class="device">
             <section class="card app-version">
-              <div><strong>小窝 Windows 版</strong>　{{ appVersion }}</div>
+              <div><strong>栖迟 Windows 版</strong>　{{ appVersion }}</div>
               <button class="btn" :disabled="busy || updater?.checking" @click="updater?.check()">
                 {{ updater?.checking ? '检查中…' : '检查更新' }}
               </button>

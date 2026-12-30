@@ -6,7 +6,7 @@
     <artifactId>MyNote</artifactId>
     <version>0.0.1-SNAPSHOT</version>
     <name>MyNote</name>
-    <description>小窝笔记 · 私人知识管理平台后端</description>
+    <description>栖迟 · 私人知识管理平台后端</description>
     <properties>
         <java.version>17</java.version>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>

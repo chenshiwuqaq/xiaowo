@@ -43,7 +43,7 @@ onMounted(() => {
   <div class="settings">
     <header class="settings__head anim-fade-up">
       <h1>个人设置</h1>
-      <p class="muted">{{ userStore.displayName }}，把小窝调成舒服的样子。</p>
+      <p class="muted">{{ userStore.displayName }}，把栖迟调成舒服的样子。</p>
     </header>
 
     <p v-if="loadError" class="page-notice" role="alert">{{ loadError }}</p>

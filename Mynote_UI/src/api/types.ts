@@ -109,6 +109,7 @@ export interface NoteItem {
 
 /** 详情（含正文） */
 export interface NoteDetail extends NoteItem {
+  shared?: boolean
   growth?: Growth
   content: string
 }

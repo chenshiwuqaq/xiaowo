@@ -8,7 +8,7 @@ const user = useUserStore()
 const router = useRouter()
 const owner = user.profile!.id
 const steps = [
-  { target: 'settings', path: '/home', title: '欢迎来到小窝',
+  { target: 'settings', path: '/home', title: '欢迎来到栖迟',
     text: '从顶部的「设置」开始，先看看怎样把书写空间调成自己喜欢的样子。' },
   { target: 'types', path: '/settings?section=types', title: '选择笔记类型',
     text: '科研、随笔、小说、生活都已备好。点「新建类型」还能创建自己的分类。' },
@@ -153,7 +153,7 @@ onBeforeUnmount(() => {
     <section ref="panel" tabindex="-1" autofocus :style="placement"
       :class="{ centered: !placement, above }">
       <header>
-        <strong>小窝入门 · {{ user.guideStep }} / {{ steps.length }}</strong>
+        <strong>栖迟入门 · {{ user.guideStep }} / {{ steps.length }}</strong>
         <button v-if="!leaving" type="button" :disabled="saving" class="skip" @click="toggleExit">跳过引导</button>
       </header>
       <div class="progress" aria-hidden="true">

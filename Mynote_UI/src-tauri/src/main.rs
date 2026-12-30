@@ -398,7 +398,7 @@ fn main() {
             workspace, online::chat, updates::check_update, updates::install_update
         ])
         .run(tauri::generate_context!())
-        .expect("小窝启动失败");
+        .expect("栖迟启动失败");
 }
 
 #[cfg(test)]

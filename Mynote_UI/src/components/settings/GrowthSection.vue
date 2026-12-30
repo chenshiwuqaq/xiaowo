@@ -72,7 +72,7 @@ async function equip(rank: number, title?: string) {
     <p v-else-if="feedback" class="wearing" role="status">{{ feedback }}</p>
     <div class="rules">
       <h3>如何获得经验</h3>
-      <p>每天在小窝主页签到，首日得 {{ g.rewards[0] }} 点，连续签到逐日增加，第 {{ g.rewards.length }} 天起每天得 {{ g.rewards.at(-1) }} 点。漏签后从首日重新计算。</p>
+      <p>每天在栖迟主页签到，首日得 {{ g.rewards[0] }} 点，连续签到逐日增加，第 {{ g.rewards.length }} 天起每天得 {{ g.rewards.at(-1) }} 点。漏签后从首日重新计算。</p>
       <p>保存笔记时，正文每累计新增 {{ g.wordsPerXp }} 字得 1 点，每天最多 {{ g.dailyLimit }} 点。导入文件和恢复历史版本不计入。删改不会扣除经验。</p>
       <p>每天按北京时间零点重置。历史字数仅用于统计。</p>
     </div>

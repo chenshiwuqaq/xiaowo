@@ -24,6 +24,7 @@ import org.example.mynote.entity.NoteTagDO;
 import org.example.mynote.entity.TagDO;
 import org.example.mynote.entity.WritingLogDO;
 import org.example.mynote.service.NoteService;
+import org.example.mynote.service.NoteShares;
 import org.example.mynote.service.NoteTypeService;
 import org.example.mynote.vo.NoteTypes;
 import org.example.mynote.service.GrowthService;
@@ -139,6 +140,7 @@ public class NoteServiceImpl implements NoteService {
     private static final int TITLE_MAX_LENGTH = 200;
 
     private final NoteDAO noteDAO;
+    private final NoteShares shares;
 
     private final FolderDAO folderDAO;
 
@@ -160,7 +162,8 @@ public class NoteServiceImpl implements NoteService {
     public NoteServiceImpl(NoteDAO noteDAO, FolderDAO folderDAO, TagDAO tagDAO, NoteTagDAO noteTagDAO,
                            WritingLogDAO writingLogDAO, NoteHistoryDAO noteHistoryDAO,
                            NoteReferenceDAO noteReferenceDAO, AppProperties appProperties, GrowthService growth,
-                           NoteTypeService types) {
+                           NoteTypeService types, NoteShares shares) {
+        this.shares = shares;
         this.types = types;
         this.growth = growth;
         this.noteDAO = noteDAO;
@@ -313,6 +316,7 @@ public class NoteServiceImpl implements NoteService {
         Long userId = UserContext.require();
         NoteDO note = journal.check(userId,id,baseRev);
         pluginStore.forgetNote(userId,note.getId());
+        shares.forget(note);
         note.setDeleted(true);
         note.setDeleteTime(LocalDateTime.now());
         noteDAO.save(note);
@@ -393,6 +397,7 @@ public class NoteServiceImpl implements NoteService {
         LocalDateTime now = LocalDateTime.now();
         for (NoteDO note : notes) {
             pluginStore.forgetNote(userId,note.getId());
+            shares.forget(note);
             note.setDeleted(true);
             note.setDeleteTime(now);
             journal.changed(note,"TRASH");
@@ -805,6 +810,7 @@ public class NoteServiceImpl implements NoteService {
         vo.setCreateTime(note.getCreateTime());
         vo.setUpdateTime(note.getUpdateTime());
         vo.setContent(note.getContent());
+        vo.setShared(shares.enabled(note));
         attachTags(vo, tagMap);
         return vo;
     }

@@ -13,6 +13,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 
 @SpringBootTest(properties = {
         "mynote.upload.dir=target/sync-test-images",
@@ -91,6 +93,42 @@ class SyncIntegrationTest {
         assertEquals(2,growth.current().xp());
         assertEquals("2",notes.detail(key).getRevision());
         assertEquals(1,notes.history(key).size());
+    }
+
+    @Autowired NoteShares shares;
+    @Autowired org.springframework.web.context.WebApplicationContext web;
+
+    @Test void shareRequiresConsentAndEndsOnRevokeOrTrash() throws Exception {
+        long note = Long.parseLong(send(create("读者可见")).serverId());
+        assertEquals("", shares.link(note, false));
+        String key = shares.link(note, true);
+        assertEquals(key, shares.link(note, true));
+        assertTrue(notes.detail(note).isShared());
+        UserContext.clear();
+        var mvc = org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup(web).build();
+        mvc.perform(post("/api/shared-note").contentType("application/json").content("{\"key\":\"" + key + "\"}"))
+                .andExpect(jsonPath("$.data.content").value("读者可见"))
+                .andExpect(jsonPath("$.data.userId").doesNotExist())
+                .andExpect(jsonPath("$.data.tags").doesNotExist());
+        mvc.perform(post("/api/note/{id}/share", note)).andExpect(jsonPath("$.code").value(401));
+        assertEquals(new NoteShares.Article("实验", "读者可见"), shares.read(key));
+        assertThrows(BizException.class, () -> shares.read(note + "." + "0".repeat(64)));
+        assertThrows(BizException.class, () -> shares.read("../"));
+        UserContext.set(id + 100);
+        assertThrows(BizException.class, () -> shares.link(note, false));
+        assertThrows(BizException.class, () -> shares.link(note, true));
+        assertThrows(BizException.class, () -> shares.revoke(note));
+        UserContext.set(id);
+        shares.revoke(note);
+        assertFalse(notes.detail(note).isShared());
+        assertThrows(BizException.class, () -> shares.read(key));
+        String next = shares.link(note, true);
+        assertNotEquals(key, next);
+        notes.delete(note, 1L);
+        assertThrows(BizException.class, () -> shares.read(next));
+        assertThrows(BizException.class, () -> shares.link(note, true));
+        notes.restore(note, 2L);
+        assertThrows(BizException.class, () -> shares.read(next));
     }
 
     @Autowired FolderService folders;

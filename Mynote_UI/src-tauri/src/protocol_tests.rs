@@ -374,7 +374,7 @@ fn batch_51_checks_revision_and_uid_per_note() -> Result<()> {
         files::export(&c, &json!({"selected":[rows[1],rows[3]],"images":true}))?,
         0
     );
-    let zip = files::EXPORT_DIR.with(|dir| dir.path().join("小窝笔记.zip"));
+    let zip = files::EXPORT_DIR.with(|dir| dir.path().join("栖迟笔记.zip"));
     let mut archive = zip::ZipArchive::new(std::fs::File::open(zip)?)?;
     assert_eq!(archive.len(), 2);
     for (index, (name, row)) in [("实验.md", &rows[1]), ("实验 (2).md", &rows[3])]

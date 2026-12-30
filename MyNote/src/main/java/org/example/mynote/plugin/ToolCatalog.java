@@ -96,7 +96,7 @@ public class ToolCatalog {
         var all=new LinkedHashMap<String,Entry>();
         for (var p:builtins) {
             if (p instanceof org.example.mynote.plugin.builtin.DeliveryPlugin) {
-                var t=new Tool(p.id(),new Target("builtin-delivery","main",1,p.name()),"小窝","builtin","1",true,true,
+                var t=new Tool(p.id(),new Target("builtin-delivery","main",1,p.name()),"栖迟","builtin","1",true,true,
                         false,true,Set.of("仅绑定的文本"),List.of(Field.text("text","消息正文",false)),List.of(),"1");
                 all.put(t.runtime,new Entry(t,null,EMPTY,null));
                 continue;
@@ -105,7 +105,7 @@ public class ToolCatalog {
             var fields=ref||p.id().equals("knowledge")
                     ?List.of(new Field("titles","标题列表","list","只包含标题",true,"titles",false,null))
                     :List.of(Field.text("text",p.name(),true));
-            var t=new Tool(p.id(),new Target("builtin-"+p.id(),"main",1,p.name()),"小窝","builtin","1",true,true,
+            var t=new Tool(p.id(),new Target("builtin-"+p.id(),"main",1,p.name()),"栖迟","builtin","1",true,true,
                     ref||p.requiresModel(),false,ref?Set.of("markdown","联网检索"):Set.of("选区或正文"),List.of(),fields,p.id());
             all.put(t.runtime,new Entry(t,null,EMPTY,null));
         }

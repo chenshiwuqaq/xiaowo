@@ -3,7 +3,8 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import EditorTypography from './EditorTypography.vue'
 import { fileApi } from '@/api'
 import { getCode } from '@/api/http'
-import { useThemeStore, type MascotKey, type PatternKey } from '@/stores/theme'
+import CompanionArt from '@/components/CompanionArt.vue'
+import { useThemeStore, mascots, type MascotKey, type PatternKey } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
 
 const theme = useThemeStore()
@@ -115,13 +116,6 @@ function clearCustomBg() {
   theme.pageBg = back?.key ?? 'paper'
   theme.pattern = back?.pattern ?? 'none'
 }
-
-const mascots: { key: MascotKey; name: string; desc: string }[] = [
-  { key: 'lantern', name: '小灯笼', desc: '夜里给你留一盏' },
-  { key: 'bird', name: '圆尾鸟', desc: '停在笔尖打盹' },
-  { key: 'nest', name: '暖窝', desc: '句子们住的地方' },
-  { key: 'none', name: '不需要', desc: '安安静静写字' },
-]
 
 function pickMascot(key: MascotKey) {
   theme.mascot = key
@@ -272,36 +266,11 @@ async function saveToAccount() {
           :key="m.key"
           type="button"
           class="mascot"
+          :aria-pressed="theme.mascot === m.key"
           :class="{ 'mascot--active': theme.mascot === m.key }"
           @click="pickMascot(m.key)"
         >
-          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <template v-if="m.key === 'lantern'">
-              <path d="M12 2.6v1.8" />
-              <path d="M9.4 5.2h5.2" />
-              <ellipse cx="12" cy="11.6" rx="5.4" ry="6.2" />
-              <path d="M8.4 8.8v5.6M15.6 8.8v5.6" />
-              <path d="M12 17.8v2.8" />
-            </template>
-            <template v-else-if="m.key === 'bird'">
-              <circle cx="11" cy="11.6" r="6.2" />
-              <path d="M16.9 10.1l3.4 1.5-3.4 1.5" />
-              <circle cx="9" cy="10.2" r="0.55" fill="currentColor" stroke="none" />
-              <path d="M6.6 12.8c1.5.9 3.5.9 5 0" />
-              <path d="M9.6 17.9l-.9 2.4M12.7 17.9l.9 2.4" />
-            </template>
-            <template v-else-if="m.key === 'nest'">
-              <path d="M4.2 13.4c1.6 4.3 4.6 6.4 7.8 6.4s6.2-2.1 7.8-6.4" />
-              <path d="M4.2 13.4c2.4-1.4 13.2-1.4 15.6 0" />
-              <circle cx="9.4" cy="12.4" r="1.7" />
-              <circle cx="12.4" cy="11.2" r="1.7" />
-              <circle cx="15.3" cy="12.4" r="1.7" />
-            </template>
-            <template v-else>
-              <circle cx="12" cy="12" r="8" />
-              <path d="M6.6 17.4l10.8-10.8" />
-            </template>
-          </svg>
+          <CompanionArt :kind="m.key" />
           <strong>{{ m.name }}</strong>
           <small class="muted">{{ m.desc }}</small>
         </button>

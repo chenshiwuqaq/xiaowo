@@ -33,7 +33,7 @@ watch(() => user.growth?.level, (level, previous) => {
 })
 
 function onFocus() {
-  if (user.hasToken()) void user.refreshGrowth()
+  if (!route.meta.public && user.hasToken()) void user.refreshGrowth()
 }
 onMounted(() => window.addEventListener('focus', onFocus))
 onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
@@ -42,7 +42,7 @@ onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
 const bare = computed(() => route.meta.public === true)
 
 const NAV = [
-  { path: '/home', label: '小窝', icon: 'home' },
+  { path: '/home', label: '首页', icon: 'home' },
   { path: '/notes', label: '书写', icon: 'pen' },
   { path: '/market', label: '插件市场', icon: 'market' },
   { path: '/settings', label: '设置', icon: 'gear' },
@@ -56,12 +56,12 @@ const avatarUrl = computed(() => {
 
 function initials() {
   const name = user.displayName
-  return name ? name.slice(0, 1) : '窝'
+  return name ? name.slice(0, 1) : '栖'
 }
 
 onMounted(async () => {
   // 有令牌就先补一次身份，主题与昵称才能立刻正确；失败已由 store 内部吞掉
-  if (user.hasToken()) {
+  if (location.pathname !== '/share' && user.hasToken()) {
     await user.fetchProfile().catch(() => undefined)
   }
 })
@@ -75,11 +75,9 @@ onMounted(async () => {
 
     <header v-if="!bare" class="topbar">
       <button class="brand" type="button" @click="router.push('/home')">
-        <span class="brand__lamp" aria-hidden="true">
-          <i />
-        </span>
+        <img class="brand__mark" src="@/assets/qichi.svg" alt="" />
         <span class="brand__text">
-          <strong>小窝笔记</strong>
+          <strong>栖迟</strong>
           <em>私人知识与创作空间</em>
         </span>
       </button>
@@ -88,7 +86,7 @@ onMounted(async () => {
         <RouterLink
           v-for="item in NAV"
           :key="item.path"
-          :to="item.path"
+          :to="item.path === '/notes' && route.name === 'notes' ? route.fullPath : item.path"
           :data-guide="item.path === '/settings' ? 'settings' : undefined"
           class="nav__item"
           :class="{ 'nav__item--active': route.path === item.path }"
@@ -186,24 +184,7 @@ onMounted(async () => {
   color: inherit;
 }
 
-.brand__lamp {
-  width: 26px;
-  height: 26px;
-  border-radius: 50% 50% 46% 46%;
-  background: radial-gradient(circle at 35% 30%, color-mix(in srgb, var(--peach) 80%, #fff), var(--brand-base));
-  box-shadow: 0 0 0 4px var(--brand-soft), 0 4px 10px color-mix(in srgb, var(--brand-base) 30%, transparent);
-  animation: breathe 3.6s var(--ease) infinite;
-  display: grid;
-  place-items: center;
-}
-
-.brand__lamp i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: color-mix(in srgb, #fff 70%, var(--peach));
-  opacity: 0.9;
-}
+.brand__mark { width: 32px; height: 32px; }
 
 .brand__text {
   display: flex;
@@ -349,7 +330,7 @@ onMounted(async () => {
   .topbar__right { gap: 3px; }
   .nav { order: 3; width: 100%; justify-content: space-around; margin: 0; }
   .brand__text { display: none; }
-  .brand__lamp { width: 20px; height: 20px; }
+  .brand__mark { width: 26px; height: 26px; }
 }
 @media (max-width: 360px) {
   .brand { display: none; }

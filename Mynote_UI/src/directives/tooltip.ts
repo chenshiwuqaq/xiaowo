@@ -3,7 +3,7 @@ import type { Directive, DirectiveBinding } from 'vue'
 /**
  * 全局自定义悬浮提示 v-tooltip。
  *
- * 原生 title 只能给浏览器默认的灰底小黑条，既慢又没法贴合「小窝」的纸面视觉。
+ * 原生 title 只能给浏览器默认的灰底小黑条，既慢又没法贴合「栖迟」的纸面视觉。
  * 这里用一个挂在 body 上的单例浮层，样式走 tokens.css 的纸面令牌，与整体风格统一。
  * 用法：v-tooltip="'提示文案'" 或 v-tooltip="动态表达式"（值为空则不出提示）。
  */

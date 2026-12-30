@@ -5,6 +5,7 @@
  * 产品设定：天气是"可忽略的失败"——取不到时只显示一句温和的占位，
  * 不用错误色、不弹提示，不打扰书写。
  */
+import WeatherIcon from './WeatherIcon.vue'
 import { computed } from 'vue'
 import type { Weather } from '@/api/types'
 
@@ -15,12 +16,6 @@ const props = withDefaults(
   }>(),
   { loading: false },
 )
-
-/** icon 字段既可能是图片路径，也可能直接是文字/符号，按内容二选一渲染 */
-const iconIsImage = computed(() => {
-  const icon = props.weather?.icon ?? ''
-  return /^(https?:\/\/|\/)/.test(icon) || /\.(svg|png|gif|webp)$/i.test(icon)
-})
 
 /** 从 "2026-10-04 08:30" 或 ISO 串里取 HH:mm */
 function hhmm(s: string | undefined): string {
@@ -48,8 +43,8 @@ function num(v: number | undefined): string {
 <template>
   <section class="card wx">
     <div class="wx__head">
-      <h3 class="wx__title">窗外的天气</h3>
-      <span v-if="props.weather" class="wx__time muted">{{ hhmm(props.weather.updatedAt) }} 更新</span>
+      <h3 class="wx__title">{{ props.weather?.city || '窗外' }} · 天气</h3>
+      <span v-if="props.weather?.updatedAt" class="wx__time muted">{{ hhmm(props.weather.updatedAt) }} 更新</span>
     </div>
 
     <!-- 首次加载中：骨架 -->
@@ -74,25 +69,22 @@ function num(v: number | undefined): string {
 
     <template v-else>
       <div class="wx__main">
-        <img v-if="iconIsImage" :src="props.weather.icon" class="wx__icon-img" alt="" />
-        <span v-else class="wx__icon-text">{{ props.weather.icon }}</span>
-        <div class="wx__now">
-          <p class="wx__temp metric">
-            {{ Math.round(props.weather.temperature) }}<span class="wx__unit">°</span>
-          </p>
+        <WeatherIcon :icon="props.weather.icon" class="wx__icon" />
+        <div>
+          <p class="wx__temp metric">{{ num(props.weather.temperature) }}<span>°</span></p>
           <p class="wx__text">{{ props.weather.weatherText }}</p>
         </div>
-        <div class="wx__meta">
-          <span class="chip">{{ props.weather.city }}</span>
-          <span class="wx__line muted">体感 {{ num(props.weather.feelsLike) }}°</span>
-          <span class="wx__line muted">湿度 {{ num(props.weather.humidity) }}%</span>
-          <span class="wx__line muted">风 {{ num(props.weather.windSpeed) }} km/h</span>
-        </div>
+      </div>
+      <div class="wx__meta">
+        <div><span>体感</span><strong>{{ num(props.weather.feelsLike) }}°</strong></div>
+        <div><span>湿度</span><strong>{{ num(props.weather.humidity) }}%</strong></div>
+        <div><span>风速</span><strong>{{ num(props.weather.windSpeed) }} km/h</strong></div>
       </div>
 
       <div v-if="forecast.length" class="wx__forecast">
         <div v-for="(f, i) in forecast" :key="f.date || i" class="wx__day">
           <span class="wx__day-date muted">{{ shortCn(f.date) }}</span>
+          <WeatherIcon class="wx__symbol" :icon="f.icon" />
           <span class="wx__day-text">{{ f.text }}</span>
           <span class="wx__day-temp metric">{{ num(f.min) }}° / {{ num(f.max) }}°</span>
         </div>
@@ -103,115 +95,68 @@ function num(v: number | undefined): string {
 
 <style scoped>
 .wx {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
-  gap: var(--sp-3);
+  gap: var(--sp-4);
+  min-width: 0;
 }
-
-.wx__head {
+.wx__head, .wx__main, .wx__empty {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
 }
-
-.wx__title {
-  font-size: 14px;
-}
-
-.wx__time {
-  font-size: 12px;
-}
-
+.wx__title { font-size: 14px; overflow-wrap: anywhere; }
+.wx__time { font-size: 12px; white-space: nowrap; }
 .wx__main {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
+  flex: 1.25;
+  min-height: 98px;
+  justify-content: center;
+  gap: var(--sp-5);
 }
-
-.wx__icon-img {
-  width: 42px;
-  height: 42px;
-  object-fit: contain;
-}
-
-.wx__icon-text {
-  font-size: 30px;
-  line-height: 1;
-  color: var(--brand-text);
-}
-
-.wx__now {
-  min-width: 84px;
-}
-
-.wx__temp {
-  font-size: 38px;
-  font-weight: 700;
-  line-height: 1.05;
-  color: var(--ink);
-}
-
-.wx__unit {
-  font-size: 20px;
-  color: var(--ink-2);
-}
-
-.wx__text {
-  font-size: 13px;
-  color: var(--ink-2);
-}
-
-.wx__meta {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-  margin-left: auto;
-}
-
-.wx__line {
-  white-space: nowrap;
-}
-
-.wx__forecast {
+.wx__icon { width: clamp(64px, 28cqw, 98px); aspect-ratio: 1; object-fit: contain; }
+.wx__temp { font-size: clamp(42px, 16cqw, 60px); font-weight: 600; line-height: 1; }
+.wx__temp span { font-size: .68em; vertical-align: top; }
+.wx__text { font-size: 15px; margin-top: 5px; color: var(--ink-2); }
+.wx__meta, .wx__forecast {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  gap: var(--sp-2);
-  border-top: 1px solid var(--paper-line);
-  padding-top: var(--sp-2);
-}
-
-.wx__day {
-  display: flex;
-  flex-direction: column;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
   align-items: center;
-  gap: 2px;
+  text-align: center;
+}
+.wx__meta {
+  background: var(--brand-soft);
+  border-radius: var(--r-md);
+  padding: 12px 0;
+  color: var(--ink-2);
   font-size: 12px;
 }
-
-.wx__day-text {
-  color: var(--ink-2);
+.wx__meta div + div { border-left: 1px solid var(--brand-line); }
+.wx__meta strong { display: block; margin-top: 4px; color: var(--ink); font-size: 14px; font-weight: 600; }
+.wx__forecast { flex: 1; gap: 4px; }
+.wx__day {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  align-content: center;
+  font-size: 12px;
 }
-
-.wx__day-temp {
-  color: var(--ink-3);
-}
-
+.wx__symbol { width: 32px; height: 32px; object-fit: contain; }
+.wx__day-text { color: var(--ink-2); }
+.wx__day-temp { font-size: 13px; font-weight: 600; }
 .wx__empty {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
+  flex: 1;
+  min-height: 140px;
+  justify-content: center;
+  flex-direction: column;
   color: var(--ink-3);
   font-size: 13px;
-  padding: var(--sp-3) 0;
 }
-
-.wx__empty-icon {
-  width: 22px;
-  height: 22px;
-  color: var(--ink-4);
-  animation: breathe 3.2s var(--ease) infinite;
+.wx__empty-icon { width: 52px; height: 52px; color: var(--ink-4); }
+@container (max-width: 270px) {
+  .wx__forecast { grid-auto-flow: row; grid-template-columns: 1fr 1fr; row-gap: 14px; }
+  .wx__meta strong { font-size: 12px; }
 }
 </style>

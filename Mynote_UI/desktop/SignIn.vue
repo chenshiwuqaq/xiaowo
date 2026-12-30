@@ -13,7 +13,7 @@ function submit() {
 </script>
 <template>
   <form class="signin" @submit.prevent="submit">
-    <label>小窝账号<input v-model.trim="username" autocomplete="username" required /></label>
+    <label>栖迟账号<input v-model.trim="username" autocomplete="username" required /></label>
     <label
       >登录密码<input v-model="password" type="password" autocomplete="current-password" required
     /></label>

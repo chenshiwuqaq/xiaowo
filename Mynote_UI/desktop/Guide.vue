@@ -6,7 +6,7 @@ import type { DesktopRepository } from './repository'
 const props = defineProps<{ repo: DesktopRepository; replay: boolean }>()
 const emit = defineEmits<{ done: [] }>()
 const steps = [
-  ['欢迎来到小窝', '在「设置」管理这台电脑上的字体、图片和备份。登录后可以单独同步账号偏好。'],
+  ['欢迎来到栖迟', '在「设置」管理这台电脑上的字体、图片和备份。登录后可以单独同步账号偏好。'],
   ['选择笔记类型', '在「分类管理」建立类型、标签和目录。断网时仍可选择已下载的分类。'],
   ['为类型配插件', '从「插件市场」安装工具，在分类管理中绑定到类型。选中文字后打开 AI 助手，确认参数再运行。'],
   ['让助手接着写', '在设置中配置模型。自动联想默认关闭，允许后按 Tab 接受灰字，Esc 忽略。'],
@@ -46,7 +46,7 @@ async function move(target: number) {
 }
 </script>
 <template>
-  <small>小窝入门 · {{ step }} / {{ steps.length }}　{{ linked ? '同步账号进度' : '本机回看' }}</small>
+  <small>栖迟入门 · {{ step }} / {{ steps.length }}　{{ linked ? '同步账号进度' : '本机回看' }}</small>
   <h2>{{ steps[step - 1]?.[0] }}</h2>
   <p>{{ steps[step - 1]?.[1] }}</p>
   <p role="alert" v-if="issue">{{ issue }}</p>

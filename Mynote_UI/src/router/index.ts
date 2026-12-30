@@ -13,13 +13,19 @@ const routes = [
     path: '/login',
     name: 'login',
     component: () => import('@/views/LoginView.vue'),
-    meta: { public: true, title: '回到小窝' },
+    meta: { public: true, title: '回到栖迟' },
+  },
+  {
+    path: '/share',
+    name: 'share',
+    component: () => import('@/views/SharedNoteView.vue'),
+    meta: { public: true },
   },
   {
     path: '/home',
     name: 'home',
     component: () => import('@/views/HomeView.vue'),
-    meta: { title: '小窝看板' },
+    meta: { title: '栖迟看板' },
   },
   {
     path: '/notes',
@@ -74,10 +80,6 @@ router.beforeEach((to) => {
     void user.fetchProfile()
   }
   return true
-})
-
-router.afterEach((to) => {
-  document.title = to.meta.title ? `${to.meta.title} · 小窝笔记` : '小窝笔记'
 })
 
 export default router

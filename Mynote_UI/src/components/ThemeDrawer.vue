@@ -10,7 +10,8 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { fileApi } from '@/api'
 import { getCode } from '@/api/http'
-import { useThemeStore, type MascotKey } from '@/stores/theme'
+import CompanionArt from '@/components/CompanionArt.vue'
+import { useThemeStore, mascots } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
 import { ElMessage } from 'element-plus'
 
@@ -48,13 +49,6 @@ const colorHex = computed({
 const brandPresetName = computed(
   () => theme.PRESETS.find((p) => p.color.toLowerCase() === theme.brand.toLowerCase())?.name ?? '自定义',
 )
-
-const mascots: { key: MascotKey; name: string }[] = [
-  { key: 'lantern', name: '小灯笼' },
-  { key: 'bird', name: '圆尾鸟' },
-  { key: 'nest', name: '暖窝' },
-  { key: 'none', name: '不需要' },
-]
 
 const bgInput = ref<HTMLInputElement | null>(null)
 const bgUploading = ref(false)
@@ -190,9 +184,11 @@ function gotoFullSettings() {
                 :key="m.key"
                 type="button"
                 class="mascot"
+                :aria-pressed="theme.mascot === m.key"
                 :class="{ 'mascot--active': theme.mascot === m.key }"
                 @click="theme.mascot = m.key"
               >
+                <CompanionArt :kind="m.key" />
                 {{ m.name }}
               </button>
             </div>
@@ -437,6 +433,9 @@ function gotoFullSettings() {
 }
 
 .mascot {
+  display: grid;
+  justify-items: center;
+  --art-size: 50px;
   padding: 8px;
   border: 1px solid var(--paper-line);
   border-radius: var(--r-md);

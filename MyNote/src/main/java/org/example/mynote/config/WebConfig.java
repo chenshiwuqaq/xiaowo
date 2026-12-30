@@ -51,7 +51,7 @@ public class WebConfig implements WebMvcConfigurer {
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/**")
-                .excludePathPatterns("/api/auth/**", "/upload/**", "/error");
+                .excludePathPatterns("/api/auth/**", "/api/shared-note", "/upload/**", "/error");
     }
 
     /**

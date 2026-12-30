@@ -316,7 +316,7 @@ fn account_model_window() -> Result<()> {
             tauri::WebviewWindowBuilder::from_config(app, &app.config().app.windows[0])?
                 .data_directory(profile)
                 .visible(true)
-                .title("小窝 · 隔离验收")
+                .title("栖迟 · 隔离验收")
                 .initialization_script(script)
                 .on_document_title_changed(move |w, title| {
                     if let Some(stage) = title.strip_prefix("check:") {
