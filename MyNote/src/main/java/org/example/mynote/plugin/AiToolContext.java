@@ -5,6 +5,9 @@ import org.example.mynote.common.BizException;
 import org.example.mynote.common.ResultCode;
 import org.example.mynote.entity.NoteDO;
 import org.example.mynote.ai.NoteContextBuilder;
+import org.example.mynote.ai.NoteMaterials;
+import org.example.mynote.dto.AiNotesDTO;
+import java.util.List;
 import org.example.mynote.ai.OpenAiClient;
 import org.example.mynote.config.AppProperties;
 import org.example.mynote.dao.NoteDAO;
@@ -33,6 +36,31 @@ public class AiToolContext {
 
     private final AppProperties appProperties;
 
+    private List<AiNotesDTO.Source> sources;
+    private NoteMaterials materials;
+    private NoteDO view;
+    private boolean condensed;
+
+    void select(List<AiNotesDTO.Source> sources) {
+        this.sources = sources;
+        materials = NoteMaterials.resolve(noteDAO, userId, sources);
+        view = materials.asNote(userId);
+        trackExcerpt(view.getContent());
+    }
+
+    public NoteMaterials materials() { return materials; }
+
+    boolean condensed() { return condensed; }
+
+    String trackExcerpt(String text) {
+        if (text.contains("…[省略]…")) condensed = true;
+        return text;
+    }
+
+    void recheck() {
+        if (view != null && view.getId() != 0L) NoteMaterials.resolve(noteDAO, userId, sources);
+    }
+
     public AiToolContext(Long userId, NoteDAO noteDAO, OpenAiClient openAiClient, AiConfigService aiConfigService,
                          NoteContextBuilder noteContextBuilder, AppProperties appProperties) {
         this.userId = userId;
@@ -44,6 +72,10 @@ public class AiToolContext {
     }
 
     public NoteDO requireNote(Long id) {
+        if (view != null) {
+            if (!view.getId().equals(id)) throw new BizException(ResultCode.NOT_FOUND);
+            return view;
+        }
         var note = id == null ? null : noteDAO.findFirstByIdAndUserId(id, userId);
         if (note == null || Boolean.TRUE.equals(note.getDeleted())) {
             throw new BizException(ResultCode.NOT_FOUND);
@@ -91,6 +123,13 @@ public class AiToolContext {
      * @return 上下文
      */
     public NoteContextBuilder.Context buildContext(Long noteId) {
-        return noteContextBuilder.build(userId, noteId);
+        return buildContext(noteId, true);
+    }
+
+    public NoteContextBuilder.Context buildContext(Long noteId, boolean siblings) {
+        if (materials == null) return noteContextBuilder.build(userId, noteId, siblings);
+        var context = NoteContextBuilder.selected(requireNote(noteId), materials, siblings, appProperties.getAi().getMaxContextChars());
+        trackExcerpt(context.getNoteBlock());
+        return context;
     }
 }

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.example.mynote.ai.AiRuntimeConfig;
 import org.example.mynote.ai.NoteContextBuilder;
+import org.example.mynote.ai.NoteMaterials;
 import org.example.mynote.ai.OpenAiClient;
 import org.example.mynote.ai.PromptLibrary;
 import org.example.mynote.common.BizException;
@@ -126,10 +127,19 @@ public class ScholarServiceImpl implements ScholarService {
         if (note == null) {
             throw new BizException("请先打开一篇笔记，助手才知道要找什么方向的文献");
         }
+        return recommend(userId, note, null);
+    }
+
+    @Override
+    public ReferenceResultVO recommendSelected(Long userId, NoteMaterials materials) {
+        return recommend(userId, materials.asNote(userId), materials);
+    }
+
+    private ReferenceResultVO recommend(Long userId, NoteDO note, NoteMaterials materials) {
         String content = WordCountUtil.stripMarkdown(note.getContent());
         List<String> keywords = pickKeywords(content, note.getTitle());
         ReferenceResultVO result = new ReferenceResultVO();
-        result.setMode(contextBuilder.typeOf(note).mode());
+        result.setMode(materials==null ? contextBuilder.typeOf(note).mode() : "research");
         result.setKeywords(keywords);
 
         Map<Long, ReferenceVO> merged = new java.util.LinkedHashMap<>();
@@ -142,13 +152,13 @@ public class ScholarServiceImpl implements ScholarService {
         if (items.size() > MAX_ITEMS) {
             items = new ArrayList<>(items.subList(0, MAX_ITEMS));
         }
-        markBound(noteId, items);
+        if (materials==null) markBound(note.getId(), items);
         result.setItems(items);
         result.setOnline(online);
         result.setOnlineError(online ? null : (onlineError.length() == 0 ? null : onlineError.toString()));
         result.setReason(buildReason(items, online, keywords));
         if (!items.isEmpty()) {
-            rankByModel(userId, note, items);
+            rankByModel(userId, note, items, materials);
             // 模型给出理由后按理由命中顺序再排一次，保证"最相关"在第一位
             items.sort(Comparator.comparingInt(vo -> vo.getScore() == null ? 0 : -vo.getScore()));
             result.setItems(items);
@@ -487,7 +497,7 @@ public class ScholarServiceImpl implements ScholarService {
      * @param note   笔记
      * @param items  候选
      */
-    private void rankByModel(Long userId, NoteDO note, List<ReferenceVO> items) {
+    private void rankByModel(Long userId, NoteDO note, List<ReferenceVO> items, NoteMaterials materials) {
         AiRuntimeConfig runtime = aiConfigService.forFeature(userId, "reference");
         if (runtime == null) {
             return;
@@ -505,7 +515,7 @@ public class ScholarServiceImpl implements ScholarService {
             List<OpenAiClient.Message> messages = new ArrayList<>(2);
             messages.add(new OpenAiClient.Message("system", PromptLibrary.SCENE_REFERENCE_PICK));
             messages.add(new OpenAiClient.Message("user",
-                    PromptLibrary.contextBlock("【标题】" + note.getTitle() + "\n【正文】"
+                    PromptLibrary.contextBlock(materials!=null ? materials.render(2000,true) : "【标题】" + note.getTitle() + "\n【正文】"
                             + WordCountUtil.truncate(WordCountUtil.stripMarkdown(note.getContent()), 2000))
                             + "\n\n【候选文献清单】\n" + candidates));
             String answer = openAiClient.chatOnce(runtime, messages,

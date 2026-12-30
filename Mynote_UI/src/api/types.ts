@@ -248,6 +248,7 @@ export interface AiToolTextData {
 
 /** 通用执行结果 */
 export interface AiToolRunResult {
+  condensed?: boolean
   toolId: string
   renderType: 'text' | 'cards' | 'references' | string
   data: unknown
@@ -337,7 +338,7 @@ export interface NoteChoice {
 
 export interface NoteScope {
   search: (keyword: string, offset: number) => Promise<NoteChoice[]>
-  prepare: (choices: NoteChoice[]) => Promise<PreparedNote[]>
+  prepare: (choices: NoteChoice[], rewrite?: boolean) => Promise<PreparedNote[]>
   apply: (note: PreparedNote, preview: RewritePreview) => Promise<string>
 }
 

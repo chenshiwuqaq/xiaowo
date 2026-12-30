@@ -1,6 +1,7 @@
 package org.example.mynote.service;
 
 import org.example.mynote.vo.ReferenceResultVO;
+import org.example.mynote.ai.NoteMaterials;
 
 /**
  * 参考文献推荐服务（科研分支）。
@@ -17,6 +18,8 @@ public interface ScholarService {
      * @return 推荐结果，含检索词与来源标记
      */
     ReferenceResultVO recommend(Long userId, Long noteId);
+
+    ReferenceResultVO recommendSelected(Long userId, NoteMaterials materials);
 
     /**
      * 把文献绑定到笔记，作为"已采纳"归档。

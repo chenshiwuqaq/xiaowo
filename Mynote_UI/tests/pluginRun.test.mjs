@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {registerHooks} from 'node:module'
+import {source,draftText} from '../src/components/notes/noteSources.ts'
 
 // Keep the production run loop intact. Replace only the HTTP client and dialog boundary.
 const mockUrl='data:text/javascript,'+encodeURIComponent(
@@ -20,7 +21,7 @@ const ok=text=>({renderType:'text',data:{text}})
 const preview={renderType:'preview',data:{previous:'整理结果',text:'参数',confirmation:'approve',destination:'模拟服务'}}
 const refresh={renderType:'required',data:{action:'refresh',runtime:'user:a',name:'摘录分析',expected:'v1'}}
 const inspect={renderType:'inspect',data:{sources:[],text:'选区内容',system:'要求',scope:'same',expected:'v1',access:'选区'}}
-async function scenario(responses,choices,{tool={},until,valid=()=>true}={}){
+async function scenario(responses,choices,{tool={},until,valid=()=>true,sources,contextField}={}){
   const requests=[],kept=[],dialogs=[]
   ElMessageBox.confirm=async(message,title)=>{
     dialogs.push([message,title])
@@ -33,9 +34,34 @@ async function scenario(responses,choices,{tool={},until,valid=()=>true}={}){
     return responses.shift()
   }
   host.grant=async()=>assert.fail('unexpected grant')
-  const result=await runPlugin({id:'user:b',name:'复习问题',...tool},1,'观察',undefined,undefined,until,valid,{},r=>kept.push(r))
+  const result=await runPlugin({id:'user:b',name:'复习问题',...tool},sources?undefined:1,sources?undefined:'观察',
+    undefined,undefined,until,valid,{},r=>kept.push(r),sources,contextField)
   return {requests,kept,dialogs,result}
 }
+test('预览、刷新来源、运行和外发确认使用同一批勾选笔记',async()=>{
+  const sources=[source({id:2,revision:'7',title:'甲'}),source({id:3,revision:'1'})]
+  const {requests,dialogs}=await scenario([refresh,inspect,ok('观点'),inspect,preview,ok('完成')],[true,true,true,true],{sources})
+  assert.equal(requests.length,6)
+  for(const r of requests){
+    assert.deepEqual(r.sources,[{id:2,revision:'7'},{id:3,revision:'1'}])
+    assert.equal(r.noteId,undefined)
+    assert.equal(r.selection,undefined)
+  }
+  assert.match(dialogs[1][0],/勾选的 2 篇/)
+})
+test('本机稿按篇保留首尾，改写不允许截断，扩展仅指定目标参数',async()=>{
+  const text='开头'+'🍂'.repeat(31000)+'结尾'
+  const content=draftText(text,false,50)
+  assert.ok(content.length<=4800 && content.isWellFormed() && /^开头.*省略.*结尾$/.test(content))
+  assert.throws(()=>draftText(text,true,1))
+  const sources=[source({id:4,revision:'1',title:'本机',content})]
+  const {requests}=await scenario([preview,ok('完成')],[true],{tool:{id:'ext:1:review'},sources,contextField:'text'})
+  for(const r of requests){
+    assert.equal(r.params.contextField,'text')
+    assert.deepEqual(r.sources,[{title:'本机',content}])
+    assert.deepEqual(r.params.args,{})
+  }
+})
 test('取消刷新不会执行来源或下游',async()=>{
   const {requests,result}=await scenario([refresh],[false])
   assert.equal(requests.length,1)

@@ -71,6 +71,7 @@ public class Composition {
                 var result=exec.run();
                 if (!result.getRenderType().equals("preview") && !t.outputs().isEmpty() && !params.hasNonNull("until")) {
                     var fields=project(t,result,exec.values);
+                    ctx.recheck();
                     var current=new RunInputs(ctx,req,catalog,store,json).prepare(id);
                     if (!current.scope().equals(p.scope())) throw new BizException("处理条件已变化，结果未保存");
                     store.save(ctx.userId(),req.getNoteId(),t.target(),p.scope(),run,fields);
@@ -202,6 +203,7 @@ public class Composition {
                 var fields=new LinkedHashMap<String,JsonNode>();
                 if (s.target()!=null || s.op().equals("ai")) {
                     // Re-read installation, grants, upstream runs and note revision at each call boundary.
+                    ctx.recheck();
                     if (!new RunInputs(ctx,req,catalog,store,json).prepare(root.info().runtime()).scope().equals(prepared.scope()))
                         throw new BizException("处理条件已变化，请重新预览");
                 }

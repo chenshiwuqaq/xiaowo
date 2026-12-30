@@ -1,7 +1,12 @@
 package org.example.mynote.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+import java.util.List;
 import lombok.Data;
+import org.example.mynote.dto.AiNotesDTO.Source;
 
 import java.io.Serializable;
 import java.util.Map;
@@ -31,6 +36,9 @@ public class AiToolRunDTO implements Serializable {
      * 选区文本，可空
      */
     private String selection;
+
+    @Size(min = 1, max = 50)
+    private List<@NotNull @Valid Source> sources;
 
     /**
      * 会话 id，可空

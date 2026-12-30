@@ -12,6 +12,8 @@ import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ExtensionArguments from './ExtensionArguments.vue'
 import AiNoteSelection from './AiNoteSelection.vue'
+import AiNoteRewrites from './AiNoteRewrites.vue'
+import { source } from './noteSources'
 import { runPlugin } from './pluginRun'
 import { operations } from '@/api/composition'
 import { aiApi, aiToolApi } from '@/api'
@@ -23,6 +25,9 @@ import type {
   AiTool,
   NoteType,
   NoteScope,
+  NoteChoice,
+  NoteSource,
+  NoteTurn,
   AiToolRunResult,
   AiToolTextData,
   KnowledgeResult,
@@ -66,6 +71,7 @@ interface ChatMsg {
 const messages = ref<ChatMsg[]>([])
 const input = ref('')
 const inputRef = ref<HTMLTextAreaElement | null>(null)
+const chatList = ref<HTMLElement>()
 const streaming = ref(false)
 let controller: AbortController | undefined
 const retryQuestion = ref('')
@@ -95,7 +101,17 @@ const busyAction = ref<string | null>(null)
 // ---------- 侧边栏导航 ----------
 type TabKey = 'tools' | 'plugins' | 'chat'
 const activeTab = ref<TabKey>(props.testingExtension ? 'plugins' : 'tools')
-const selecting = ref(false)
+const picker = ref<InstanceType<typeof AiNoteSelection>>()
+const batchRewrite = ref<InstanceType<typeof AiNoteRewrites>>()
+const chosen = ref<NoteChoice[]>([])
+const scoped = computed(() => chosen.value.length > 0)
+const scopeKey = computed(() => chosen.value.map(n => n.uid).join('/'))
+const scopeBusy = ref(false)
+const scopedRunning = computed(() => scoped.value && (scopeBusy.value || streaming.value || !!busyAction.value || !!busyTool.value))
+const pluginBusy = computed(() => !!busyTool.value || scopedRunning.value)
+watch(activeTab, () => picker.value?.collapse())
+const turns = ref<NoteTurn[]>([])
+let agentSources: NoteSource[] | undefined
 const extension = (tool: AiTool) => tool.id.startsWith('ext:')
 const testing = (tool: AiTool) => tool.id.startsWith('ext:' + props.testingExtension + ':')
 const showAllPlugins = ref(false)
@@ -109,15 +125,55 @@ let generation = 0
 let confirming = false
 function invalidateResults() {
   generation++
+  agentSources = undefined
   if (busyRewrite.value) emit('rewrite-end')
   busyRewrite.value = false
   busyAction.value = null
   resumeTicket.value = ''
   if (confirming) ElMessageBox.close()
   answer.value = undefined
-  goal.value = ''
 }
 onBeforeUnmount(invalidateResults)
+
+function applied(uid: string, revision: string) {
+  const item = chosen.value.find(n => n.uid === uid)
+  if (item) item.revision = revision
+  newChat()
+  toolResults.value = {}
+  actionText.value = null
+  invalidateResults()
+}
+
+async function prepare(label = '', rewrite = false) {
+  const ticket = generation
+  picker.value?.collapse()
+  const docs = await props.noteScope.prepare(chosen.value, rewrite)
+  if (ticket !== generation) throw Error('已切换笔记，操作取消')
+  if (docs.some((n, i) => n.revision !== chosen.value[i]?.revision)) {
+    turns.value = []
+    messages.value = []
+    toolResults.value = {}
+    actionText.value = null
+    answer.value = undefined
+    resumeTicket.value = ''
+  }
+  chosen.value = docs.map(({ content, ...item }) => item)
+  // 插件和委托助手沿用桌面端桥接层的发送确认。
+  if (label && docs.some(n => n.content !== undefined)) {
+    const list = docs.map((n, i) => '[' + (i + 1) + '] ' + (n.title || '无标题笔记') + ' · ' + n.content?.length + ' 字符')
+    confirming = true
+    try {
+      await ElMessageBox.confirm(
+        '将以下本机稿的标题和正文发送给模型服务，包含未同步的修改，可能产生费用。\n' +
+          list.join('\n') + '\n\n' + label,
+        '确认发送 ' + docs.length + ' 篇笔记？',
+        { confirmButtonText: '确认发送', cancelButtonText: '取消', customClass: 'plugin-preview notes-scope-confirm' },
+      )
+    } finally { confirming = false }
+  }
+  if (ticket !== generation) throw Error('已切换笔记，操作取消')
+  return docs
+}
 
 function modelLabel(): string {
   if (props.model) return '默认 · ' + (props.providerName ? `${props.providerName} · ${props.model}` : props.model)
@@ -170,6 +226,7 @@ async function pickSession(value: string) {
 
 function newChat() {
   stopChat()
+  turns.value = []
   retryQuestion.value=''
   sessionId.value = null
   messages.value = []
@@ -178,7 +235,31 @@ function newChat() {
 // ---------- 对话发送 ----------
 async function send() {
   const question = input.value.trim()
-  if (!question || streaming.value) return
+  if (!question || streaming.value || scopedRunning.value) return
+  if (scoped.value) {
+    if (question.length > 2000) return ElMessage.warning('单条提问不要超过 2000 字')
+    const task = controller = new AbortController()
+    streaming.value = true
+    try {
+      const docs = await prepare('综合提问，将附带最近至多四轮问答。\n' + question)
+      if (task.signal.aborted) return
+      const history = turns.value.slice(-4)
+      if (history.some(t => t.answer.length > 16000)) throw Error('历史回答过长，请新建对话')
+      const result = await aiApi.notes({ action: 'chat', sources: docs.map(source), instruction: question, history }, task.signal)
+      if (task.signal.aborted) return
+      if (result.explanation) ElMessage.info(result.explanation)
+      messages.value.push({ role: 'user', content: question }, { role: 'assistant', content: result.revised })
+      turns.value.push({ question, answer: result.revised })
+      input.value = ''
+      await nextTick()
+      chatList.value?.lastElementChild?.scrollIntoView({ block: 'nearest' })
+    } catch (error) {
+      if (!task.signal.aborted && error instanceof Error) ElMessage.error(explain(error))
+    } finally {
+      if (controller === task) stopChat()
+    }
+    return
+  }
   if (props.noteId == null && !props.draftAction) {
     ElMessage.warning('先打开一篇笔记，再来和助手聊')
     return
@@ -210,6 +291,7 @@ async function send() {
 
 // ---------- 改写（润色/扩写/缩写） ----------
 async function doRewrite(action: 'polish' | 'expand' | 'shrink') {
+  if (scoped.value) return batchRewrite.value?.run(action)
   if (props.noteId == null && !props.draftAction) {
     ElMessage.warning('先打开一篇笔记')
     return
@@ -253,11 +335,19 @@ async function doAction(action: string, instruction?: string) {
     ElMessage.warning('先打开一篇笔记')
     return
   }
-  if (busyAction.value) return
+  if (busyAction.value || scopedRunning.value) return
   const revision = generation
   actionText.value = null
   busyAction.value = action
   try {
+    if (scoped.value) {
+      const docs = await prepare((ACTION_LABELS[action] || action) + ' · 使用勾选的笔记')
+      const response = await aiApi.notes({ action, sources: docs.map(source), instruction: instruction || '', history: [] }, new AbortController().signal)
+      if (revision !== generation) return
+      if (response.explanation) ElMessage.info(response.explanation)
+      actionText.value = { action, text: response.revised, model: response.model }
+      return
+    }
     const result = props.noteId == null
       ? { text: await props.draftAction!(ACTION_LABELS[action] || action, instruction), model: undefined }
       : await aiApi.action({
@@ -269,7 +359,7 @@ async function doAction(action: string, instruction?: string) {
     })
     if (revision === generation) actionText.value = { action, text: result.text, model: result.model }
   } catch (error) {
-    if (revision === generation) ElMessage.error(explain(error))
+    if (revision === generation && error instanceof Error) ElMessage.error(explain(error))
   } finally {
     if (revision === generation) busyAction.value = null
   }
@@ -303,8 +393,8 @@ const answer = ref<AgentAnswer>()
 const resumeTicket = ref('')
 
 async function resumeAgent() {
-  const noteId = props.noteId
-  if (!noteId || busyTool.value || !resumeTicket.value || props.pendingSave) return
+  const noteId = scoped.value ? undefined : props.noteId ?? undefined
+  if ((!scoped.value && (!noteId || props.pendingSave)) || pluginBusy.value || !resumeTicket.value) return
   const current = generation
   busyTool.value = 'agent'
   try {
@@ -319,7 +409,15 @@ async function resumeAgent() {
 }
 const pendingTool = computed(() => agentTools.value.find(tool =>
   tool.id === answer.value?.pending?.toolId && tool.outbound && selectedTools.value.includes(tool.id)))
+watch(scopeKey, () => {
+  newChat()
+  toolResults.value = {}
+  inputMemory = {}
+  actionText.value = null
+  invalidateResults()
+})
 watch(() => [props.noteId, props.noteType?.id, props.noteType?.plugins.join('|')].join('/'), () => {
+  goal.value = ''
   showAllPlugins.value = false
   inputMemory = {}
   toolResults.value = {}
@@ -332,17 +430,19 @@ function previewSuggestion() {
 }
 
 async function runAgent() {
-  const noteId = props.noteId
-  if (!noteId || busyTool.value || !goal.value.trim()) return
-  if (props.pendingSave) return ElMessage.warning('请先保存笔记')
+  const noteId = scoped.value ? undefined : props.noteId ?? undefined
+  if ((!scoped.value && !noteId) || pluginBusy.value || !goal.value.trim()) return
+  if (!scoped.value && props.pendingSave) return ElMessage.warning('请先保存笔记')
   const ticket = generation
   busyTool.value = 'agent'
   answer.value = undefined
   resumeTicket.value = ''
   try {
-    const result = await aiToolApi.agent({ noteId, goal: goal.value, selection: props.selection || undefined,
+    agentSources = scoped.value ? (await prepare()).map(source) : undefined
+    const result = await aiToolApi.agent({ noteId, goal: goal.value, sources: agentSources,
+      selection: scoped.value ? undefined : props.selection || undefined,
       tools: [...selectedTools.value] })
-    if (ticket === generation && props.noteId === noteId) answer.value = result
+    if (ticket === generation) answer.value = result
   } catch (error) {
     ElMessage.error(explain(error))
   } finally {
@@ -370,23 +470,26 @@ async function copyResult(tool:AiTool,value?:string){
   try{await navigator.clipboard.writeText(value??textResult(tool)?.text??'');ElMessage.success('已复制')}
   catch{ElMessage.error('复制失败，请选择结果手动复制')}
 }
-async function runTool(tool: AiTool, args?: Record<string, unknown>, suggested = false) {
-  if (props.noteId == null) {
+async function runTool(tool: AiTool, args?: Record<string, unknown>, suggested = false, contextField?: string) {
+  if (!scoped.value && props.noteId == null) {
     ElMessage.warning('先打开一篇笔记')
     return
   }
-  if (busyTool.value) return
-  if (props.pendingSave) return ElMessage.warning('请先保存笔记')
-  const noteId = props.noteId
-  const selection = props.selection || undefined
+  if (pluginBusy.value) return
+  if (!scoped.value && props.pendingSave) return ElMessage.warning('请先保存笔记')
+  const noteId = scoped.value ? undefined : props.noteId ?? undefined
+  const selection = scoped.value ? undefined : props.selection || undefined
   const ticket = generation
   busyTool.value = tool.id
   try {
     const continuation = suggested ? answer.value?.pending?.ticket : undefined
-    const valid=()=>ticket===generation && props.noteId===noteId && !props.pendingSave && (props.selection||undefined)===selection
+    const sources = !scoped.value ? undefined : suggested ? agentSources : (await prepare()).map(source)
+    if (scoped.value && !sources) throw Error('所选笔记已变化，请重新发起任务')
+    const valid=()=>ticket===generation && (scoped.value ||
+      (props.noteId===noteId && !props.pendingSave && (props.selection||undefined)===selection))
     confirming=true
     const result=await runPlugin(tool,noteId,selection,args,continuation,trialStep.value[tool.id],valid,
-      inputMemory[tool.id]??={},partial=>{toolResults.value[partial.toolId]=partial})
+      inputMemory[tool.id]??={},partial=>{toolResults.value[partial.toolId]=partial},sources,contextField)
     if(!result||!valid())return
     toolResults.value = { ...toolResults.value, [tool.id]: result }
     if (suggested && answer.value) {
@@ -497,7 +600,7 @@ function setQuestion(text: string) {
 
 /** 把问题填进输入框并切到问答页：放大输入框、聚焦并把光标放到末尾，方便直接改 */
 function fillQuestion(text: string) {
-  selecting.value = false
+  picker.value?.collapse()
   input.value = text
   activeTab.value = 'chat'
   nextTick(() => {
@@ -526,6 +629,7 @@ onMounted(async () => {
 watch(
   () => props.noteId,
   () => {
+    chosen.value = []
     newChat()
     inputMemory={}
     toolResults.value = {}
@@ -538,11 +642,11 @@ watch(input, () => nextTick(resizeInput))
 
 function openTools() {
   activeTab.value = 'tools'
-  if (!props.draftAction && !suggestions.value) void loadSuggestions()
+  if (!scoped.value && !props.draftAction && !suggestions.value) void loadSuggestions()
 }
 
 function quickAction(key: string, instruction?: string) {
-  selecting.value = false
+  picker.value?.collapse()
   if (key === 'chat') return fillQuestion(input.value)
   if (key === 'plugins') { activeTab.value = 'plugins'; return }
   if (key === 'tools') return openTools()
@@ -576,13 +680,9 @@ defineExpose({ setQuestion, quickAction })
       <button type="button" class="btn btn--sm" @click="emit('openSettings')">去配置模型</button>
     </div>
 
-    <button v-if="!selecting" class="ai__choose" type="button"
-      :disabled="streaming || busyRewrite || reviewing" @click="selecting = true">
-      <span>＋ 选择笔记</span><span class="muted">多篇提问 / 润色</span>
-    </button>
-    <AiNoteSelection v-if="selecting" :key="noteId ?? 'local'" :scope="noteScope"
-      :reviewing="reviewing" @close="selecting = false" />
-    <div v-show="!selecting" class="ai__layout">
+    <AiNoteSelection ref="picker" v-model="chosen" :key="noteId ?? 'local'" :scope="noteScope"
+      :busy="streaming || busyRewrite || reviewing || !!busyAction || !!busyTool || scopeBusy" />
+    <div class="ai__layout">
       <!-- 侧边栏导航：切换主区域内容 -->
       <nav class="ai__nav">
         <button type="button" class="ai__nav-item" :class="{ 'is-active': activeTab === 'tools' }" @click="openTools">
@@ -599,8 +699,8 @@ defineExpose({ setQuestion, quickAction })
       <!-- 主内容区 -->
       <div class="ai__main">
         <!-- 工具 -->
-        <div v-if="activeTab === 'tools'" class="ai__tab">
-          <div v-if="suggestions && suggestions.suggestions.length" class="ai__section">
+        <div v-show="activeTab === 'tools'" class="ai__tab">
+          <div v-if="!scoped && suggestions && suggestions.suggestions.length" class="ai__section">
             <div class="ai__section-head">
               <p class="ai__label muted">也许你想问</p>
               <button type="button" class="mini ai__reload" v-tooltip="'换一批问题'" aria-label="换一批问题" @click="reloadSuggestions">
@@ -620,7 +720,10 @@ defineExpose({ setQuestion, quickAction })
             </div>
           </div>
 
-          <div class="ai__section">
+          <AiNoteRewrites v-if="scoped" :key="scopeKey" ref="batchRewrite" :scope="noteScope"
+            :prepare="prepare" :busy="reviewing || !!busyTool || !!busyAction || streaming"
+            @busy="scopeBusy = $event" @applied="applied" />
+          <div v-else class="ai__section">
             <p class="ai__label muted">改写（先选中文字）</p>
             <div class="ai__actions">
               <button type="button" class="btn btn--sm" :disabled="busyRewrite || reviewing" @click="doRewrite('polish')">润色</button>
@@ -637,7 +740,7 @@ defineExpose({ setQuestion, quickAction })
                 :key="action"
                 type="button"
                 class="btn btn--sm"
-                :disabled="!!busyAction"
+                :disabled="!!busyAction || scopedRunning"
                 @click="doAction(action)"
               >
                 {{ busyAction === action ? '…' : label }}
@@ -663,26 +766,26 @@ defineExpose({ setQuestion, quickAction })
         </div>
 
         <!-- 插件（动态工具） -->
-        <div v-else-if="activeTab === 'plugins'" class="ai__tab">
+        <div v-if="activeTab === 'plugins'" class="ai__tab">
           <div v-if="toolsError" class="ai__reason" role="alert">
             {{ toolsError }} <button type="button" class="btn btn--sm" @click="loadTools">重新加载</button>
           </div>
           <p v-if="testingExtension && visibleTools.some(testing)" class="ai__reason">请核对插件权限和联网内容后再执行。</p>
           <section v-if="agentTools.length && configured" class="ai__section">
             <strong>委托写作助手</strong>
-            <p class="ai__reason muted">模型将读取选区或正文并选择工具。结果会交给模型，文献检索可能联网。扩展发起的联网操作需另行确认。</p>
+            <p class="ai__reason muted">模型将读取{{ scoped ? '勾选的笔记' : '选区或正文' }}并选择工具。结果会交给模型，文献检索可能联网。扩展发起的联网操作需另行确认。</p>
             <details class="agent-tools">
               <summary>允许调用的工具 · {{ selectedTools.length }} / {{ agentTools.length }}</summary>
               <p v-if="agentTools.length > 40" class="muted">每次最多选择 40 个工具。</p>
               <label v-for="tool in agentTools" :key="tool.id">
                 <input type="checkbox" v-model="selectedTools" :value="tool.id"
-                  :disabled="!!busyTool || (selectedTools.length >= 40 && !selectedTools.includes(tool.id))" />
+                  :disabled="pluginBusy || (selectedTools.length >= 40 && !selectedTools.includes(tool.id))" />
                 {{ tool.name }}{{ tool.outbound ? ' · 需确认' : '' }}
               </label>
             </details>
             <textarea v-model="goal" class="field" style="width:100%" rows="3" maxlength="2000"
               placeholder="例如，汇总未完成事项，按优先级整理成周报" />
-            <button class="btn btn--sm btn--primary" :disabled="!!busyTool || !goal.trim() || !selectedTools.length" @click="runAgent">
+            <button class="btn btn--sm btn--primary" :disabled="pluginBusy || !goal.trim() || !selectedTools.length" @click="runAgent">
               {{ busyTool === 'agent' ? '处理中…' : '开始任务' }}
             </button>
             <div v-if="answer" class="ai__result">
@@ -692,11 +795,11 @@ defineExpose({ setQuestion, quickAction })
                 <strong>待确认 · {{ pendingTool?.name ?? answer.pending.toolId }}</strong>
                 <p>{{ answer.pending.description }}</p>
                 <pre class="ext-text">{{ JSON.stringify(answer.pending.args, null, 2) }}</pre>
-                <button class="btn btn--sm btn--primary" :disabled="!!busyTool || !pendingTool" @click="previewSuggestion">预览联网请求</button>
-                <button class="btn btn--sm" :disabled="!!busyTool" @click="delete answer.pending">取消</button>
+                <button class="btn btn--sm btn--primary" :disabled="pluginBusy || !pendingTool" @click="previewSuggestion">预览联网请求</button>
+                <button class="btn btn--sm" :disabled="pluginBusy" @click="delete answer.pending">取消</button>
               </template>
               <button v-else-if="resumeTicket" class="btn btn--sm btn--primary"
-                :disabled="!!busyTool || props.pendingSave" @click="resumeAgent">将结果交给模型继续</button>
+                :disabled="pluginBusy || (!scoped && props.pendingSave)" @click="resumeAgent">将结果交给模型继续</button>
               <button v-else-if="answer.text" class="btn btn--sm" @click="emit('insert', answer.text)">插入正文</button>
             </div>
           </section>
@@ -716,22 +819,23 @@ defineExpose({ setQuestion, quickAction })
                 <strong>{{ tool.name }}</strong>
                 <span class="chip chip--dim">{{ testing(tool) ? '试用' : extension(tool) ? '扩展' : tool.origin === 'builtin' ? '内置' : '我的' }}</span>
               </div>
-              <button v-if="!extension(tool)" type="button" class="btn btn--sm btn--scene" :disabled="!!busyTool" @click="runTool(tool)">
+              <button v-if="!extension(tool)" type="button" class="btn btn--sm btn--scene" :disabled="pluginBusy" @click="runTool(tool)">
                 {{ busyTool === tool.id ? '运行中…' : tool.outbound ? '预览发送' : '运行' }}
               </button>
             </div>
             <p v-if="tool.description" class="ai__reason muted">{{ tool.description }}</p>
-            <p v-if="tool.spec?.steps.some(s=>Object.values(s.bind).includes('selected'))" class="ai__reason muted">{{selection?'已选中 '+selection.length+' 个字符':'请先在编辑器中选中要整理的内容'}}</p>
+            <p v-if="toolResults[tool.id]?.condensed" class="ai__reason muted">长文已按篇摘录，结果仅覆盖摘录内容。</p>
+            <p v-if="!scoped && tool.spec?.steps.some(s=>Object.values(s.bind).includes('selected'))" class="ai__reason muted">{{selection?'已选中 '+selection.length+' 个字符':'请先在编辑器中选中要整理的内容'}}</p>
 
             <AppSelect v-if="tool.spec?.steps.length" :model-value="trialStep[tool.id] ?? ''"
-              aria-label="试运行范围" :disabled="!!busyTool"
+              aria-label="试运行范围" :disabled="pluginBusy"
               :options="trialOptions(tool)"
               @update:model-value="setTrialStep(tool.id, $event)" />
             <p v-if="extension(tool)&&tool.spec" class="muted ai__reason" v-for="(v,k) in tool.spec?.variables" :key="k">{{k}} ← {{v.target.name}} · {{v.label}}</p>
-            <ExtensionArguments v-if="extension(tool)" :key="tool.id + ':' + noteId"
-              :schema="tool.inputSchema" :busy="!!busyTool"
+            <ExtensionArguments v-if="extension(tool)" :key="tool.id + ':' + noteId + ':' + scopeKey" :scoped="scoped"
+              :schema="tool.inputSchema" :busy="pluginBusy"
               :label="busyTool === tool.id ? '运行中…' : tool.outbound ? '预览联网请求' : '运行'"
-              @run="runTool(tool, $event)" />
+              @run="(args, field) => runTool(tool, args, false, field)" />
 
             <!-- 文本结果 -->
             <div v-if="textResult(tool)" class="ai__result">
@@ -759,7 +863,7 @@ defineExpose({ setQuestion, quickAction })
               </details>
               <div class="ai__result-foot">
                 <button type="button" class="btn btn--sm" @click="copyResult(tool)">复制结果</button>
-                <button type="button" v-if="textResult(tool)?.insertable" class="btn btn--sm btn--primary" @click="insertToolText(tool)">{{textResult(tool)?.action==='insert'?'确认插入':'插入正文'}}</button>
+                <button type="button" v-if="textResult(tool)?.insertable" class="btn btn--sm btn--primary" @click="insertToolText(tool)">{{ scoped ? '插入当前笔记' : textResult(tool)?.action==='insert'?'确认插入':'插入正文' }}</button>
               </div>
             </div>
 
@@ -806,13 +910,13 @@ defineExpose({ setQuestion, quickAction })
                 <div class="ref__foot">
                   <a v-if="item.url || item.doi" class="lnk" :href="item.url || `https://doi.org/${item.doi}`" target="_blank" rel="noopener">打开原文</a>
                   <button
-                    v-if="item.id != null"
+                    v-if="item.id != null && noteId != null"
                     type="button"
                     class="btn btn--sm"
                     :disabled="bindingRefId === item.id"
                     @click="toggleBind(item)"
                   >
-                    {{ item.bound ? '解除绑定' : '绑定到笔记' }}
+                    {{ item.bound ? '解除绑定' : '绑定到当前笔记' }}
                   </button>
                 </div>
               </div>
@@ -821,8 +925,12 @@ defineExpose({ setQuestion, quickAction })
         </div>
 
         <!-- 问答 -->
-        <div v-else class="ai__tab ai__tab--chat">
-          <div class="ai__chat-head">
+        <div v-else-if="activeTab === 'chat'" class="ai__tab ai__tab--chat">
+          <div v-if="scoped" class="ai__chat-head">
+            <span class="muted">仅参考勾选的 {{ chosen.length }} 篇 · 临时对话</span>
+            <button class="mini" @click="newChat">新对话</button>
+          </div>
+          <div v-else class="ai__chat-head">
             <AppSelect class="ai__sessions" aria-label="选择对话" :model-value="String(sessionId ?? '')"
               :options="[{ value: '', label: '＋ 新对话' }, ...sessions.map(s => ({
                 value: String(s.id), label: s.title || '会话 ' + s.id
@@ -830,7 +938,8 @@ defineExpose({ setQuestion, quickAction })
             <button v-if="sessionId" type="button" class="mini" @click="newChat">重置</button>
           </div>
 
-          <div class="ai__messages">
+          <div ref="chatList" class="ai__messages">
+            <p v-if="scoped && streaming" class="muted">正在阅读勾选的笔记…</p>
             <div v-if="!messages.length" class="ai__empty">
               <span class="ai__empty-icon" aria-hidden="true">✨</span>
               <strong>开启你的第一次对话吧</strong>
@@ -844,15 +953,16 @@ defineExpose({ setQuestion, quickAction })
           <div class="ai__input">
             <textarea
               ref="inputRef"
+              :disabled="scoped && streaming"
               v-model="input"
               class="field ai__textarea"
               rows="1"
-              placeholder="问点什么，或让助手起个头"
+              :placeholder="scoped ? '综合提问，回答将标注来源' : '问点什么，或让助手起个头'"
               @keydown.enter.exact.prevent="send"
             ></textarea>
             <button v-if="streaming" type="button" class="btn btn--sm" @click="stopChat">停止</button>
             <button v-else-if="retryQuestion" type="button" class="btn btn--sm" @click="input=retryQuestion">重新提问</button>
-            <button type="button" class="btn btn--primary btn--sm" :disabled="streaming || !input.trim()" @click="send">
+            <button type="button" class="btn btn--primary btn--sm" :disabled="scopedRunning || streaming || !input.trim()" @click="send">
               {{ streaming ? '…' : '发送' }}
             </button>
           </div>
@@ -863,22 +973,6 @@ defineExpose({ setQuestion, quickAction })
 </template>
 
 <style scoped>
-.ai__choose {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  margin: 8px 12px 0;
-  padding: 7px 10px;
-  border-radius: var(--r-sm);
-  border: 1px dashed var(--paper-line);
-  color: var(--brand-text);
-  background: var(--paper-muted);
-  font-size: 12px;
-  cursor: pointer;
-}
-.ai__choose:hover { background: var(--brand-soft); }
-.ai__choose:disabled { opacity: .55; cursor: default; }
 .agent-tools { font-size: 12px; overflow-wrap: anywhere; }
 .agent-tools summary { cursor: pointer; color: var(--brand-text); }
 .agent-tools label { display: block; }

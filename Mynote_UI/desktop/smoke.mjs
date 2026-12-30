@@ -61,7 +61,7 @@ function fixture() {
     account: 'fixture',
     email: 'a@example.invalid',
     guideStep: 0,
-    noteTypes: { items: [{ id: 1, name: '测试类型', plugins: ['user:12'], allExtensions: false }] },
+    noteTypes: { items: [{ id: 1, name: '测试类型', plugins: ['user:12'], allExtensions: true }] },
   }
   const graph = { id: 7, title: '合成图', diagramType: 'flowchart', code: 'graph TD\nA-->B' }
   const cache = { diagrams: [graph] }
@@ -123,6 +123,8 @@ function fixture() {
         if (q.url === '/ai/tools')
           return [
             { id: 'user:12', origin: 'user', name: '整理读书摘录', renderType: 'text', insertable: true },
+            { id: 'ext:17:review', name: '联网测试', outbound: true, renderType: 'text',
+              inputSchema: { type: 'object', required: ['text'], properties: { text: { type: 'string' } } } },
           ]
         if (q.url === '/ai/tools/run')
           return {
@@ -383,23 +385,32 @@ function fixture() {
       await wait(50)
       checks.scopeSelection = document.querySelectorAll('.scope .chip').length === 2
       if (stop('scope')) return
-      const field = document.querySelector('.scope textarea')
+      await tap('插件', '.ai__nav button')
+      await tap('运行', '.btn--scene')
+      const plugin = requests.filter(r => r.url === '/ai/tools/run').at(-1).data
+      checks.scopePlugin = !plugin.noteId && !plugin.selection && plugin.sources.map(n => n.content).join(',') === '灵感全文,阅读全文'
+        && reviewed.includes('灵感') && reviewed.includes('阅读') && !reviewed.includes('薄荷')
+      await tap('预览联网请求', '.args button')
+      const extension = requests.filter(r => r.url === '/ai/tools/run').at(-1).data
+      checks.scopeArgs = extension.params.contextField === 'text' && extension.sources.length === 2
+      await tap('问答', '.ai__nav button')
+      const field = document.querySelector('.ai__textarea')
       field.value = '比较一下'
       field.dispatchEvent(new Event('input', { bubbles: true }))
       await wait(20)
       const batch = () => requests.filter(r => r.url === '/ai/notes')
       const buttons = '.el-overlay:last-of-type .notes-scope-confirm button'
-      await tap('发送问题')
+      await tap('发送', '.ai__input button')
       const review = document.querySelector('.notes-scope-confirm').innerText
       await tap('取消', buttons)
       await wait(300)
       checks.scopeCancel = !batch().length && review.includes('灵感') && review.includes('阅读')
-      await tap('发送问题')
+      await tap('发送', '.ai__input button')
       await tap('确认发送', buttons)
-      await until(() => document.querySelector('.answers')?.innerText.includes('综合回答'))
+      await until(() => document.querySelector('.ai__messages')?.innerText.includes('综合回答'))
       checks.scopeChat = batch()[0].data.sources.map(n => n.content).join(',') === '灵感全文,阅读全文'
-      await tap('逐篇润色')
-      await tap('生成润色预览')
+      await tap('工具', '.ai__nav button')
+      await tap('润色')
       await tap('确认发送', buttons)
       await until(() => document.querySelectorAll('.review-row').length === 2)
       checks.scopePreview = batch().length === 3 && notes[1].rev === 1 && notes[2].rev === 1
@@ -410,6 +421,8 @@ function fixture() {
       await tap('确认写回此篇', '.el-dialog button')
       await wait(320)
       checks.scopeApply = notes[1].rev === 1 && notes[2].fields.content === '润色后 阅读全文' && inserted.id === 3
+      await tap('清空', '.scope button')
+      checks.scopeReset = !document.querySelector('.review-row') && !document.querySelector('.scope .chip')
       await tap('关闭', '.writer-bar button')
       await tap('设置', '.rail button')
       await tap('外观偏好')

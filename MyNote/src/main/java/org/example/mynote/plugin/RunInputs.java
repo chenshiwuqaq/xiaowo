@@ -30,7 +30,9 @@ final class RunInputs {
     RunInputs(AiToolContext ctx,AiToolRequest req,ToolCatalog catalog,PluginStore db,ObjectMapper json) {
         this.ctx=ctx; this.req=req; this.catalog=catalog; this.db=db; this.json=json;
         note=ctx.requireNote(req.getNoteId());
-        revision=db.hash(note.getTitle(),note.getContent(),note.getNoteType(),note.getSummary(),Objects.toString(note.getUpdateTime(),""));
+        revision=ctx.materials()==null
+                ? db.hash(note.getTitle(),note.getContent(),note.getNoteType(),note.getSummary(),Objects.toString(note.getUpdateTime(),""))
+                : db.hash("selected",ctx.materials().notes());
         params=json.valueToTree(req.getParams());
         if (params.toString().length()>500000 || Objects.toString(req.getSelection(),"").length()>100000)
             throw new BizException("运行输入过长");
@@ -137,7 +139,7 @@ final class RunInputs {
         if (selection) stamps.add(Objects.toString(req.getSelection(),""));
         var access=t.access();
         if (access.contains("note")||access.contains("siblings")) {
-            var context=ctx.noteContextBuilder().build(user,req.getNoteId(),access.contains("siblings"));
+            var context=ctx.buildContext(req.getNoteId(),access.contains("siblings"));
             if (access.contains("note")) values.put("note",TextNode.valueOf(context.getNoteBlock()));
             if (access.contains("siblings")) values.put("siblings",TextNode.valueOf(context.getSiblingBlock()));
         }
@@ -159,6 +161,15 @@ final class RunInputs {
                     "message","请核对「"+t.target().name()+"」的处理条件"));
         if (args.isMissingNode() || args.isNull()) args=json.createObjectNode();
         if (!args.isObject()) throw new BizException("请检查输入");
+        if (root && ctx.materials()!=null && params.hasNonNull("contextField")) {
+            String name=params.get("contextField").asText();
+            var schema=e.schema()==null?null:e.schema().path("properties").path(name);
+            if (schema==null || !"string".equals(schema.path("type").asText()) || schema.has("enum")
+                    || args.has(name) || e.spec().variables().containsKey(name))
+                throw new BizException("请选择一个未绑定的文本参数作为笔记输入");
+            int limit=Math.min(48000, schema.path("maxLength").asInt(48000));
+            args=((ObjectNode)args.deepCopy()).put(name,ctx.trackExcerpt(ctx.materials().render(limit,false)));
+        }
         if (e.schema()==null) for (var f:inputs) {
             var value=args.has(f.key())?args.get(f.key()):f.initial();
             if ((value==null||value.isNull()) && !f.required()) value=TextNode.valueOf("");
@@ -196,8 +207,25 @@ final class RunInputs {
             args=resolved;
             stamps.add(json.convertValue(args,TreeMap.class));
         }
+        if (ctx.materials()!=null && t.kind().equals("prompt")) fitPrompt(template(e.local()),values);
         var result=new Prepared(e,db.hash(stamps),values,sources,args);
         prepared.put(t.runtime(),result);
         return result;
+    }
+
+    // 旧模板可同时引用正文和选区。先预留固定文本、普通参数和摘要，再给每次全文引用均分余量。
+    private void fitPrompt(String template,Map<String,JsonNode> values) {
+        var raw=Set.of("selection","selected","markdown");
+        int remaining=100000-template.length(), copies=0;
+        var tokens=TOKEN.matcher(template);
+        while (tokens.find()) {
+            remaining+=tokens.group().length();
+            String key=tokens.group(1);
+            if (raw.contains(key)) copies++;
+            else remaining-=string(values.get(key)).length();
+        }
+        if (copies==0 || note.getContent().length()<=remaining/copies) return;
+        var excerpt=TextNode.valueOf(ctx.trackExcerpt(ctx.materials().render(remaining/copies,false)));
+        raw.forEach(key->values.replace(key,excerpt));
     }
 }

@@ -60,6 +60,6 @@ public class KnowledgeToolPlugin implements AiToolPlugin {
     @Override
     public AiToolResult run(AiToolContext ctx, AiToolRequest request) {
         return AiToolResult.cards(
-                knowledgeService.surface(ctx.userId(), request.getNoteId(), request.getSelection()));
+                knowledgeService.surface(ctx.userId(), ctx.materials()==null ? request.getNoteId() : null, request.getSelection()));
     }
 }

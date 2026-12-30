@@ -145,9 +145,9 @@ class MyNoteApplicationTests {
         }
         assertEquals("原文，原文", library.detail(noteId).getContent());
         var large = new AiNotesDTO.Source(null, null, "大稿", "字".repeat(60000));
-        assertThrows(BizException.class, () -> ai.notes(userId, new AiNotesDTO("chat", List.of(large, local), "比较", List.of())));
+        assertTrue(ai.notes(userId, new AiNotesDTO("chat", List.of(large, local), "比较", List.of())).getExplanation().contains("摘录"));
         assertThrows(BizException.class, () -> ai.notes(userId, new AiNotesDTO("polish", List.of(cloud, local), "", List.of())));
-        verify(client, times(2)).fullText(any(), anyList());
+        verify(client, times(3)).fullText(any(), anyList());
     }
 
     @Test

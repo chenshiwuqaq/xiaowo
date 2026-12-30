@@ -59,6 +59,7 @@ public class ReferenceToolPlugin implements AiToolPlugin {
 
     @Override
     public AiToolResult run(AiToolContext ctx, AiToolRequest request) {
+        if (ctx.materials()!=null) return AiToolResult.references(scholarService.recommendSelected(ctx.userId(),ctx.materials()));
         return AiToolResult.references(scholarService.recommend(ctx.userId(), request.getNoteId()));
     }
 }

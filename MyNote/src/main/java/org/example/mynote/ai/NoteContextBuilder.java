@@ -130,6 +130,11 @@ public class NoteContextBuilder {
         return build(userId,noteId,true);
     }
 
+    public static Context selected(NoteDO view, NoteMaterials materials, boolean siblings, int limit) {
+        String block = materials.render(limit, true);
+        return new Context(view, block, siblings ? block : "", "general", "勾选笔记");
+    }
+
     public Context build(Long userId, Long noteId, boolean includeSiblings) {
         if (noteId == null) {
             return new Context(null, "", "", "general", "自由对话");

@@ -189,7 +189,7 @@ export const homeApi = {
 /** AI 助手接口 */
 export const aiApi = {
   notes: (data: {
-    action: 'chat' | 'polish'
+    action: string
     sources: NoteSource[]
     instruction: string
     history: NoteTurn[]
@@ -243,9 +243,9 @@ export const aiConfigApi = {
 
 /** AI 工具插件接口（可插拔工具 + 用户自定义插件管理） */
 export const aiToolApi = {
-  resume: (data: { noteId: number; ticket: string; tools: string[] }) =>
+  resume: (data: { noteId?: number; ticket: string; tools: string[] }) =>
     post<AgentAnswer>('/ai/tools/agent/resume', data, { timeout: 200000 }),
-  agent: (data: { noteId: number; goal: string; tools: string[]; selection?: string }) =>
+  agent: (data: { noteId?: number; goal: string; tools: string[]; selection?: string; sources?: NoteSource[] }) =>
     post<AgentAnswer>('/ai/tools/agent', data, { timeout: 200000 }),
   /** 当前可用插件清单（内置 + 已启用的用户插件） */
   list: () => get<AiTool[]>('/ai/tools'),
@@ -253,6 +253,7 @@ export const aiToolApi = {
   run: (data: {
     id: string
     noteId?: number
+    sources?: NoteSource[]
     selection?: string
     sessionId?: number
     params?: Record<string, unknown>

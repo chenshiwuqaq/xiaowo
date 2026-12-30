@@ -1,7 +1,7 @@
 import { ElMessageBox } from 'element-plus'
 import { aiToolApi } from '@/api'
 import { host, noteLabels, types, type Field, type Grant } from '@/api/composition'
-import type { AiTool, AiToolRunResult } from '@/api/types'
+import type { AiTool, AiToolRunResult, NoteSource } from '@/api/types'
 
 interface Request {
   action:'refresh'|'grant'|'inputs'; message:string; runtime:string; name:string
@@ -38,9 +38,9 @@ async function collect(fields:Field[],name:string,values:Record<string,unknown>)
   }
   return true
 }
-export async function runPlugin(tool:AiTool,noteId:number,selection:string|undefined,args:Record<string,unknown>|undefined,
+export async function runPlugin(tool:AiTool,noteId:number|undefined,selection:string|undefined,args:Record<string,unknown>|undefined,
   ticket:string|undefined,until:string|undefined,valid:()=>boolean,remember:Record<string,unknown>,
-  keep:(result:AiToolRunResult)=>void) {
+  keep:(result:AiToolRunResult)=>void, sources?:NoteSource[], contextField?:string) {
   const scopes:Record<string,Record<string,unknown>>={}
   const refreshed=new Set<string>()
   let fields=tool.spec?.inputs??[]
@@ -55,7 +55,8 @@ export async function runPlugin(tool:AiTool,noteId:number,selection:string|undef
     const inspect=id.startsWith('user:')
     for(let i=0;i<80&&valid();i++){
       const params:Record<string,unknown>={args:parameters,expected,scopes,until:root?until:undefined,ticket:root?ticket:undefined}
-      const payload={id,noteId,selection,params}
+      if(root && sources && contextField) params.contextField=contextField
+      const payload={id,noteId,selection,params,sources}
       let result=await aiToolApi.run({...payload,params:{...params,inspect}})
       if(!valid())return
       if(result.renderType==='required'){
@@ -84,7 +85,10 @@ export async function runPlugin(tool:AiTool,noteId:number,selection:string|undef
         params.expected=expected
         params.scope=r.scope
         const access=r.access.split(' · ').map(k=>noteLabels[k]??k).join(' · ')
-        const message=[access,...r.sources,r.system?'系统提示词\n'+r.system:'',r.text?'用户输入\n'+r.text:''].filter(Boolean).join('\n\n')
+        const scope=sources ? '仅使用勾选的 '+sources.length+' 篇笔记。'+access
+          .replace('同目录其他笔记摘要','勾选笔记摘录').replace('当前标题','各篇标题')
+          .replace('选区','勾选内容').replace('原始正文','勾选正文') : access
+        const message=[scope,...r.sources,r.system?'系统提示词\n'+r.system:'',r.text?'用户输入\n'+r.text:''].filter(Boolean).join('\n\n')
         if((r.text||r.sources.length||/模型|外部|联网|同目录/.test(access))&&
             !await confirm(message,r.text?'模型输入预览':'工作流读取范围','确认运行'))return
         if(!valid())return

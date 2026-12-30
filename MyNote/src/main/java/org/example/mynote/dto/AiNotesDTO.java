@@ -6,7 +6,7 @@ import java.util.List;
 
 /** 网页按版本引用云端笔记，Windows 也可发送用户确认过的本机稿。 */
 public record AiNotesDTO(
-        @NotBlank @Pattern(regexp = "chat|polish") String action,
+        @NotBlank String action,
         @NotEmpty @Size(max = 50) List<@NotNull @Valid Source> sources,
         @NotNull @Size(max = 2000) String instruction,
         @NotNull @Size(max = 4) List<@NotNull @Valid Turn> history) {

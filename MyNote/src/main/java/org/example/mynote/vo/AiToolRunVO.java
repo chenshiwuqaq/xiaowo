@@ -18,6 +18,7 @@ public class AiToolRunVO implements Serializable {
      * 生效的插件 id
      */
     private String toolId;
+    private boolean condensed;
 
     /**
      * 渲染类型：text / cards / references

@@ -17,6 +17,7 @@ import { organize, onPage, type Selected, type BatchResult } from './batch'
 import { noteLabel, type ReviewItem } from './syncState'
 import type Editor from './Editor.vue'
 import type { NoteScope } from '../src/api/types'
+import { draftText } from '../src/components/notes/noteSources'
 
 export function useWorkspace() {
   const repo = shallowRef<DesktopRepository | null>(null)
@@ -765,7 +766,7 @@ export function useWorkspace() {
       const rows = await repo.value!.list(keyword, 'all', '', '', offset)
       return rows.map(n => ({ id: n.id, uid: n.uid, revision: String(n.rev), title: n.title, summary: n.summary }))
     },
-    async prepare(choices) {
+    async prepare(choices, rewrite = false) {
       const api = repo.value!
       if (choices.some(item => item.uid === note.value?.uid)) {
         await flush()
@@ -776,8 +777,8 @@ export function useWorkspace() {
         const n = await api.get(item.id)
         if (api !== repo.value || n.uid !== item.uid || n.fields.deleted || n.remote)
           throw Error('笔记不可用或有冲突，请重新选择')
-        if (n.fields.content.length > 60000) throw Error('《' + n.fields.title + '》超过 6 万字符，请缩短内容')
-        prepared.push({ ...item, revision: String(n.rev), title: n.fields.title, content: n.fields.content })
+        const content = draftText(n.fields.content, rewrite, choices.length)
+        prepared.push({ ...item, revision: String(n.rev), title: n.fields.title, content })
       }
       return prepared
     },

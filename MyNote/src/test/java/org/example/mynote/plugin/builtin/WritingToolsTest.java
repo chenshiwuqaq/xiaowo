@@ -72,7 +72,7 @@ class WritingToolsTest {
         when(llm.chatOnce(any(), anyList(), any())).thenReturn("{\"tool\":\"user:agenda\"}",
                 "{\"answer\":\"ok\"}", "{\"tool\":\"user:unknown\"}");
         var agent = new WritingAgent(registry, models, llm, notes, json);
-        var task = new WritingAgent.Request(3L, "整理待办", Set.of("user:agenda"), null);
+        var task = new WritingAgent.Request(3L, "整理待办", Set.of("user:agenda"), null, null);
         assertEquals(List.of("user:agenda"), agent.run(2L, task).steps());
         assertThrows(BizException.class, () -> agent.run(2L, task));
     }

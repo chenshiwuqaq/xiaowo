@@ -123,11 +123,20 @@ public class AiToolRegistry {
     AiToolRunVO execute(Long userId, AiToolRunDTO dto, boolean fromAgent) {
         AiToolContext ctx = new AiToolContext(userId, noteDAO, openAiClient, aiConfigService,
                 noteContextBuilder, appProperties);
-        AiToolRequest request = new AiToolRequest(dto.getNoteId(), dto.getSelection(), dto.getSessionId(),
-                dto.getParams());
+        Long anchor = dto.getNoteId();
+        String selection = dto.getSelection();
+        if (dto.getSources() != null) {
+            ctx.select(dto.getSources());
+            anchor = org.example.mynote.ai.NoteMaterials.anchor(dto.getSources());
+            selection = ctx.requireNote(anchor).getContent();
+        }
+        AiToolRequest request = new AiToolRequest(anchor, selection, dto.getSessionId(), dto.getParams());
         String id = dto.getId();
-        if (!fromAgent && composition!=null && dto.getNoteId()!=null)
-            return output(id,composition.run(id,ctx,request,builtins));
+        if (!fromAgent && composition!=null && anchor!=null) {
+            var result = output(id,composition.run(id,ctx,request,builtins));
+            if (ctx.condensed()) result.setCondensed(true);
+            return result;
+        }
         AiToolPlugin plugin;
         if (id.startsWith("ext:")) return output(id, extensions.run(id, ctx, request, fromAgent));
         if (id.startsWith(USER_PREFIX)) {

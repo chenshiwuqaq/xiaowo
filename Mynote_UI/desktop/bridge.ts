@@ -30,14 +30,19 @@ export function getCode(e: unknown) {
 type Options = { params?: unknown; signal?: AbortSignal }
 export const outgoing = shallowRef<{ text: string; decide: (send: boolean) => void }>()
 async function confirmSend(url: string, payload: unknown, signal?: AbortSignal) {
+  const sources = ['/ai/tools/run', '/ai/tools/agent'].includes(url)
+    ? (payload as { sources?: { title: string; content: string }[] } | undefined)?.sources
+    : undefined
+  const scopeList = sources?.map((n, i) => '[' + (i + 1) + '] ' + n.title + ' · ' + n.content.length + ' 字符')
   const details =
     JSON.stringify(
-      payload,
+      sources ? { ...payload as object, sources: scopeList } : payload,
       (key, value) =>
         /api.?key|secret|password|token|authorization|ticket|confirmation/i.test(key) ? '已隐藏' : value,
       2,
     ) || ''
-  const scope = (payload as { noteId?: number } | undefined)?.noteId ? '服务可读取当前笔记的云端正文。' : ''
+  const scope = sources ? '将发送勾选的 ' + sources.length + ' 篇本机稿标题和正文（含未同步修改，长文按篇摘录）。'
+    : (payload as { noteId?: number } | undefined)?.noteId ? '服务可读取当前笔记的云端正文。' : ''
   const text = scope + '模型或外部服务可能计费。'
   if (
     url.startsWith('/ai/') &&

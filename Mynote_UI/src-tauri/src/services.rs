@@ -28,6 +28,18 @@ pub fn cache(db: &Connection, q: &Value) -> Result<Value> {
 }
 pub fn check_ids(db: &Connection, q: &Value) -> Result<()> {
     let data = &q["data"];
+    if matches!(
+        q["url"].as_str(),
+        Some("/ai/notes" | "/ai/tools/run" | "/ai/tools/agent")
+    ) {
+        if data["sources"].as_array().is_some_and(|sources| {
+            sources
+                .iter()
+                .any(|s| !s["id"].is_null() || !s["content"].is_string())
+        }) {
+            return Err("请确认本机笔记内容后发送".into());
+        }
+    }
     let ids = data
         .get("noteIds")
         .and_then(Value::as_array)
@@ -274,6 +286,10 @@ fn route_and_account_boundary() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let c = vault::open_workspace(dir.path(), false)?;
     assert!(check_ids(&c, &json!({"data":{"noteIds":[4]}})).is_err());
+    for url in ["/ai/notes", "/ai/tools/run", "/ai/tools/agent"] {
+        assert!(check_ids(&c, &json!({"url":url,"data":{"sources":[{"id":4}]}})).is_err());
+        assert!(check_ids(&c, &json!({"url":url,"data":{"sources":[{"content":"草稿"}]}})).is_ok());
+    }
     cache(&c, &json!({"name":"diagrams","data":["合成图"]}))?;
     drop(c);
     let other = tempfile::tempdir()?;

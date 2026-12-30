@@ -3,9 +3,13 @@ import AppSelect from '@/components/common/AppSelect.vue'
 import { computed, ref } from 'vue'
 import type { ToolSchema, ToolField } from '@/api/extensions'
 
-const props = defineProps<{ schema?: ToolSchema; busy: boolean; label: string }>()
-const emit = defineEmits<{ run: [args: Record<string, unknown>] }>()
+const props = defineProps<{ schema?: ToolSchema; busy: boolean; label: string; scoped?: boolean }>()
+const emit = defineEmits<{ run: [args: Record<string, unknown>, contextField?: string] }>()
 const fields = computed(() => Object.entries(props.schema?.properties ?? {}))
+const textFields = computed(() => fields.value.filter(([, f]) => f.type === 'string' && !f.enum))
+const contextField = ref(props.scoped ? textFields.value.find(([name]) =>
+  /^(text|content|markdown|selection|selected|document)$/i.test(name))?.[0] ?? '' : '')
+const bound = computed(() => props.scoped && !rawMode.value ? contextField.value : '')
 const rawMode = ref(!fields.value.length && props.schema?.additionalProperties === true)
 const raw = ref('{}')
 const issue = ref('')
@@ -61,14 +65,15 @@ function submit() {
     } else {
       args = Object.create(null)
       fields.value.forEach(([key, field], i) => {
+        if (key === bound.value) return
         const val = values.value[i]
         if (val !== undefined && val !== '') args[key] = parseValue(key, field, String(val))
       })
     }
     for (const key of props.schema?.required ?? []) {
-      if (!Object.hasOwn(args, key)) throw Error('请填写 ' + key)
+      if (key !== bound.value && !Object.hasOwn(args, key)) throw Error('请填写 ' + key)
     }
-    emit('run', args)
+    emit('run', args, bound.value || undefined)
   } catch (error) {
     issue.value = error instanceof SyntaxError ? '参数 JSON 格式有误' : (error as Error).message
   }
@@ -82,7 +87,12 @@ function submit() {
       <textarea v-model="raw" class="field" rows="4" spellcheck="false" required />
     </label>
     <template v-else>
-      <label v-for="([name, field], i) in fields" :key="name">
+      <label v-if="scoped && textFields.length">
+        用勾选的笔记填入
+        <AppSelect v-model="contextField" aria-label="接收勾选笔记的文本参数" :disabled="busy"
+          :options="[{ value: '', label: '手动填写' }, ...textFields.map(([value, f]) => ({ value, label: f.title || value }))]" />
+      </label>
+      <label v-for="([name, field], i) in fields" :key="name" v-show="bound !== name">
         {{ field.title || name }}{{ required(name) ? ' *' : '' }}
         <small v-if="field.description" class="muted">{{ field.description }}</small>
         <AppSelect v-if="field.enum || field.type === 'boolean' || field.type === 'null'"
@@ -90,7 +100,7 @@ function submit() {
           :options="fieldOptions(field)" />
         <input v-else-if="field.type === 'integer' || field.type === 'number'" v-model="values[i]" type="number" class="field"
           :step="field.type === 'integer' ? 1 : 'any'" :required="required(name)" :min="field.minimum" :max="field.maximum" />
-        <textarea v-else v-model="values[i]" :required="required(name)" class="field" rows="2"
+        <textarea v-else v-model="values[i]" :required="required(name) && bound !== name" class="field" rows="2"
           :placeholder="jsonField(field) ? 'JSON ' + (field.type === 'array' ? '数组' : '对象') : name" />
       </label>
     </template>

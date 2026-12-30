@@ -67,7 +67,7 @@ public class DeclarativeToolPlugin implements AiToolPlugin {
         }
         String system = tool.getSystemPrompt() == null ? "" : tool.getSystemPrompt();
         String template = blank(tool.getUserTemplate()) ? DEFAULT_TEMPLATE : tool.getUserTemplate();
-        var context = ctx.noteContextBuilder().build(ctx.userId(),request.getNoteId(),template.contains("{{siblings}}"));
+        var context = ctx.buildContext(request.getNoteId(),template.contains("{{siblings}}"));
         String user = render(template, key -> switch(key) {
             case "note" -> nvl(context.getNoteBlock());
             case "selection" -> nvl(request.getSelection());
@@ -92,7 +92,9 @@ public class DeclarativeToolPlugin implements AiToolPlugin {
             matcher.appendReplacement(out,java.util.regex.Matcher.quoteReplacement(lookup.apply(matcher.group(1))));
             if (out.length()>100000) throw new BizException("模型输入过长");
         }
-        return matcher.appendTail(out).toString();
+        matcher.appendTail(out);
+        if (out.length()>100000) throw new BizException("模型输入过长");
+        return out.toString();
     }
 
     private static String nvl(String text) {
