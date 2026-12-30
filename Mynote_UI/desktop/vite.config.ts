@@ -1,7 +1,19 @@
 import { defineConfig, normalizePath } from 'vite'
-import { resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import vue from '@vitejs/plugin-vue'
-import { cpSync } from 'node:fs'
+import { copyFileSync, mkdirSync, readdirSync } from 'node:fs'
+
+// Windows 构建目录含中文时，Node 22 的 cpSync 递归复制可能报 EIO。
+function copyEditorAssets(source: string, target: string) {
+  mkdirSync(target, { recursive: true })
+  for (const entry of readdirSync(source, { withFileTypes: true })) {
+    const from = join(source, entry.name)
+    const to = join(target, entry.name)
+    if (entry.isDirectory()) copyEditorAssets(from, to)
+    else if (entry.isFile()) copyFileSync(from, to)
+  }
+}
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -36,8 +48,8 @@ export default defineConfig({
         }
       },
       closeBundle() {
-        cpSync('../node_modules/vditor/dist', 'dist/vditor/dist', { recursive: true })
-        cpSync('../public/font-licenses.txt', 'dist/font-licenses.txt')
+        copyEditorAssets('../node_modules/vditor/dist', 'dist/vditor/dist')
+        copyFileSync('../public/font-licenses.txt', 'dist/font-licenses.txt')
       },
     },
   ],
