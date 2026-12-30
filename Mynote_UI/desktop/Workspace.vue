@@ -21,6 +21,9 @@ import { EDITOR_FONTS, editorFont } from '../src/utils/editorFonts'
 import { computed, watch, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
 import { bindAccount, account } from './bridge'
 import Guide from './Guide.vue'
+import UpdateNotice from './UpdateNotice.vue'
+import { version as appVersion } from '../src-tauri/tauri.conf.json'
+const updater = ref<InstanceType<typeof UpdateNotice>>()
 const Diagrams = defineAsyncComponent(() => import('./Diagrams.vue'))
 import Account from './Account.vue'
 import LoginView from '../src/views/LoginView.vue'
@@ -42,6 +45,7 @@ import type { Folder } from './repository'
 import Editor from './Editor.vue'
 import { useWorkspace } from './useWorkspace'
 const {
+  withSavedWorkspace,
   accepted,
   applyResult,
   noteScope,
@@ -424,6 +428,7 @@ const date = (v: number) =>
   })
 </script>
 <template>
+  <UpdateNotice ref="updater" :prepare="withSavedWorkspace" />
   <div class="toast" v-if="error || notice" :class="{ failure: error }">
     {{ error || notice }}
     <button v-if="error && note" @click="exportDocs('draft')">另存草稿</button>
@@ -524,6 +529,12 @@ const date = (v: number) =>
         >
         <template #device>
           <div class="device">
+            <section class="card app-version">
+              <div><strong>小窝 Windows 版</strong>　{{ appVersion }}</div>
+              <button class="btn" :disabled="busy || updater?.checking" @click="updater?.check()">
+                {{ updater?.checking ? '检查中…' : '检查更新' }}
+              </button>
+            </section>
             <section class="card">
               <h2>本机与同步</h2>
               <div class="metrics">

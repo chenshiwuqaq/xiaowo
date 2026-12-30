@@ -878,6 +878,20 @@ export function useWorkspace() {
     offset.value += step * 50
     void search().catch(report)
   }
+  async function withSavedWorkspace(install: () => Promise<void>) {
+    if (busy.value || syncing.value || !loaded.value) throw Error('本机操作或同步尚未结束，请稍后重试')
+    if (inputPending()) throw Error('请先完成输入法选词或等待图片保存')
+    busy.value = true
+    try {
+      await saveDraft()
+      await flush()
+      if (dirty.value) await flush()
+      if (dirty.value || inputPending() || syncing.value) throw Error('文稿尚未保存完毕，请稍后重试')
+      await install()
+    } finally {
+      busy.value = false
+    }
+  }
   onMounted(async () => {
     await getCurrentWindow().onCloseRequested(async (event) => {
       if (inputPending()) {
@@ -927,6 +941,7 @@ export function useWorkspace() {
     await login()
   })
   return {
+    withSavedWorkspace,
     homeNote,
     noteScope,
     equip,

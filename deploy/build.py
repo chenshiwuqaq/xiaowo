@@ -73,6 +73,12 @@ def schema():
 
 def package():
     web = OUT / 'web'
+    # Jenkins exports only app.jar and web/. Keep the signed Windows channel across web-only releases.
+    if os.name == 'nt':
+        cache = Path.home() / 'AppData/Local/XiaowoCI/windows'
+        if cache.is_dir() or (os.environ.get('CI') == 'true' and ROOT.parent == cache.parent):
+            run(ROOT, 'powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File',
+                str(ROOT / 'deploy/windows-release.ps1'), '-Cache', str(cache))
     shutil.copytree(UI / 'node_modules/vditor/dist', web / 'vditor/dist', dirs_exist_ok=True)
     if not (web / 'index.html').is_file() or not (web / 'vditor/dist/index.min.js').is_file():
         raise RuntimeError('Incomplete site')

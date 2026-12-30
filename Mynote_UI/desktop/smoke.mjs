@@ -74,13 +74,23 @@ function fixture() {
   const chats = []
   let closeRequested
   let destroyed = false
+  let updateChecks = 0
+  let installAttempts = 0
   window.__TAURI_INTERNALS__ = {
     metadata: { currentWindow: { label: 'main' } },
     transformCallback: (callback) => {
       closeRequested = callback
       return 1
     },
-    async invoke(cmd, { op, q, channel, sessionId, question, noteId }) {
+    async invoke(cmd, { op, q, channel, sessionId, question, noteId, version }) {
+      if (cmd === 'check_update') {
+        updateChecks++
+        return { available: { version: '2.0.0', size: 32000000, notes: '测试更新 · 改进笔记体验' } }
+      }
+      if (cmd === 'install_update') {
+        if (version === '2.0.0') installAttempts++
+        throw Error('模拟下载中断')
+      }
       if (cmd === 'chat') {
         chats.push({ sessionId, question, noteId })
         channel.onmessage({ delta: '合成回答', sessionId: 1234 })
@@ -166,6 +176,9 @@ function fixture() {
         .click()
     for (let i = 0; i < 120 && !document.querySelector('.home .row'); i++) await wait(50)
     if (stop('home')) return
+    const prompt = document.querySelector('.update-notice')
+    const updatePrompt = updateChecks === 1 && prompt?.innerText.includes('2.0.0') && installAttempts === 0
+    prompt?.querySelector('button')?.click()
     const homePage =
       !!document.querySelector('.home') &&
       !document.querySelector('.overlay') &&
@@ -174,6 +187,7 @@ function fixture() {
     await wait(150)
     for (let i = 0; i < 100 && !check('.language-mermaid svg'); i++) await wait(60)
     const checks = {
+      updatePrompt,
       homePage,
       table: check('table'),
       math: check('.katex'),
@@ -256,6 +270,14 @@ function fixture() {
       checks.noProgressWrite = requests.length === 0
       click('设置')
       await tap('本机与同步')
+      checks.updateLater = !document.querySelector('.update-notice') && !installAttempts
+      await tap('检查更新')
+      if (stop('updates')) return
+      await tap('下载并重启', '.update-notice button')
+      checks.updateFailure = updateChecks === 2 && installAttempts === 1 &&
+        document.querySelector('.update-notice')?.innerText.includes('模拟下载中断') &&
+        !document.querySelector('.update-progress[open]')
+      await tap('稍后', '.update-notice button')
       await tap('逻辑图库')
       await tap('合成图 · 已缓存')
       await until(() => document.querySelector('.modal img')?.naturalWidth)

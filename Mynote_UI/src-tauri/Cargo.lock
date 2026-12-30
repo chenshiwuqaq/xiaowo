@@ -4760,7 +4760,7 @@ dependencies = [
 
 [[package]]
 name = "xiaowo"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "encoding_rs",
@@ -4768,6 +4768,7 @@ dependencies = [
  "reqwest",
  "rfd",
  "rusqlite",
+ "semver",
  "serde",
  "serde_json",
  "sha2",

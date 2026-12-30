@@ -109,6 +109,12 @@
   display: grid;
   gap: 18px;
 }
+.device .app-version {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
 .device .btn {
   margin: 4px 8px 4px 0;
 }

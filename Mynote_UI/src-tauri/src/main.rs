@@ -13,6 +13,7 @@ mod protocol;
 mod services;
 mod simulation;
 mod store;
+mod updates;
 mod vault;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -393,7 +394,9 @@ fn main() {
                 None => builder.status(404).body(vec![]).unwrap(),
             }
         })
-        .invoke_handler(tauri::generate_handler![workspace, online::chat])
+        .invoke_handler(tauri::generate_handler![
+            workspace, online::chat, updates::check_update, updates::install_update
+        ])
         .run(tauri::generate_context!())
         .expect("小窝启动失败");
 }
