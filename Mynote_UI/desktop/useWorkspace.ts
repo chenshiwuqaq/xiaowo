@@ -16,6 +16,7 @@ import type { Choice, Dispute, Fields } from '../src/sync/merge'
 import { organize, onPage, type Selected, type BatchResult } from './batch'
 import { noteLabel, type ReviewItem } from './syncState'
 import type Editor from './Editor.vue'
+import type { NoteScope } from '../src/api/types'
 
 export function useWorkspace() {
   const repo = shallowRef<DesktopRepository | null>(null)
@@ -759,6 +760,52 @@ export function useWorkspace() {
       planSync()
     })
   }
+  const noteScope: NoteScope = {
+    async search(keyword, offset) {
+      const rows = await repo.value!.list(keyword, 'all', '', '', offset)
+      return rows.map(n => ({ id: n.id, uid: n.uid, revision: String(n.rev), title: n.title, summary: n.summary }))
+    },
+    async prepare(choices) {
+      const api = repo.value!
+      if (choices.some(item => item.uid === note.value?.uid)) {
+        await flush()
+        if (dirty.value || inputPending()) throw Error('请先保存本机稿')
+      }
+      const prepared = []
+      for (const item of choices) {
+        const n = await api.get(item.id)
+        if (api !== repo.value || n.uid !== item.uid || n.fields.deleted || n.remote)
+          throw Error('笔记不可用或有冲突，请重新选择')
+        if (n.fields.content.length > 60000) throw Error('《' + n.fields.title + '》超过 6 万字符，请缩短内容')
+        prepared.push({ ...item, revision: String(n.rev), title: n.fields.title, content: n.fields.content })
+      }
+      return prepared
+    },
+    async apply(item, preview) {
+      if (busy.value || syncing.value || inputPending()) throw Error('正在编辑或同步，请稍后重试')
+      const api = repo.value!
+      busy.value = true
+      try {
+        const n = await api.get(item.id)
+        if (api !== repo.value || n.uid !== item.uid || String(n.rev) !== item.revision || n.remote ||
+            n.fields.deleted || n.fields.content !== preview.original ||
+            (note.value?.uid === n.uid && (dirty.value || saving.value || snapshot(note.value).content !== preview.original)))
+          throw Error('本机稿已变化，请重新润色')
+        const saved = await api.call<Note>('save', {
+          id: n.id, uid: n.uid, rev: n.rev, source: 'ai', fields: { ...n.fields, content: preview.revised },
+        })
+        if (api === repo.value) {
+          if (note.value?.uid === saved.uid && !dirty.value) useNote(saved)
+          planSync()
+          void Promise.all([refresh(), search()]).catch(report)
+        }
+        return String(saved.rev)
+      } finally {
+        busy.value = false
+      }
+    },
+  }
+
   async function applyResult(anchor: import('./review').Anchor, proposal: import('./review').Proposal) {
     await act(async () => {
       const n = note.value
@@ -880,6 +927,7 @@ export function useWorkspace() {
   })
   return {
     homeNote,
+    noteScope,
     equip,
     historyAction,
     historyPreview,

@@ -107,7 +107,12 @@ public class OpenAiClient {
      * @return 模型输出文本
      */
     public String chatOnce(AiRuntimeConfig config, List<Message> messages, Duration timeout) {
-        return requestOnce(config, messages, timeout, false);
+        return requestOnce(config, messages, timeout, false, false);
+    }
+
+    /** 全文处理不能把因输出上限中断的草稿交给用户覆盖原文。 */
+    public String fullText(AiRuntimeConfig config, List<Message> messages) {
+        return requestOnce(config, messages, Duration.ofSeconds(appProperties.getAi().getReadTimeoutSeconds()), false, true);
     }
 
     /** 预测不记录上游错误原文（可能回显草稿），也允许无候选。 */
@@ -115,20 +120,26 @@ public class OpenAiClient {
         int tokens = config.getMaxTokens() == null ? 128 : Math.min(config.getMaxTokens(), 128);
         var limited = new AiRuntimeConfig(config.getBaseUrl(), config.getModelName(), config.getApiKey(),
                 config.getTemperature(), tokens, config.getProviderName());
-        return requestOnce(limited, messages, Duration.ofSeconds(8), true);
+        return requestOnce(limited, messages, Duration.ofSeconds(8), true, false);
     }
 
-    private String requestOnce(AiRuntimeConfig config, List<Message> messages, Duration timeout, boolean prediction) {
+    private String requestOnce(AiRuntimeConfig config, List<Message> messages, Duration timeout,
+                               boolean prediction, boolean fullText) {
         String body = buildRequestBody(config, messages, false);
         HttpRequest request = buildRequest(config, body, timeout);
         try {
             HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() / 100 != 2) {
                 if (prediction) throw new BizException(ResultCode.AI_CALL_FAILED, "预测模型不可用，请检查模型配置");
+                if (fullText) throw new BizException(ResultCode.AI_CALL_FAILED, "模型未能处理全文，请检查模型设置或缩短内容");
                 log.warn("AI 调用失败 status={} body={}", response.statusCode(), response.body());
                 throw new BizException(ResultCode.AI_CALL_FAILED, friendlyError(response.statusCode(), response.body()));
             }
             JsonNode root = objectMapper.readTree(response.body());
+            String reason = root.path("choices").path(0).path("finish_reason").asText("");
+            if (fullText && !reason.isEmpty() && !"stop".equals(reason)) {
+                throw new BizException(ResultCode.AI_CALL_FAILED, "模型未完成输出，请提高模型的输出上限或缩短内容");
+            }
             JsonNode content = root.path("choices").path(0).path("message").path("content");
             if (content.isMissingNode() || content.isNull() || content.asText().isBlank()) {
                 if (prediction) return "";

@@ -105,6 +105,7 @@ fn allowed(method: &str, path: &str) -> bool {
             | "ai/suggest"
             | "ai/action"
             | "ai/rewrite"
+            | "ai/notes"
             | "ai/knowledge/adopt"
             | "ai/references/bind"
             | "ai/diagram"
@@ -253,6 +254,8 @@ pub fn request(api: &Cloud, q: &Value) -> Result<Value> {
 }
 #[test]
 fn route_and_account_boundary() -> Result<()> {
+    assert!(allowed("POST", "/ai/notes"));
+    assert!(!allowed("GET", "/ai/notes"));
     assert!(allowed("GET", "/extensions/5/comments"));
     for path in [
         "/auth/login",

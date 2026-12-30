@@ -8,6 +8,7 @@ import org.example.mynote.dto.AiActionDTO;
 import org.example.mynote.dto.AiApplyDTO;
 import org.example.mynote.dto.AiBindRefDTO;
 import org.example.mynote.dto.AiChatDTO;
+import org.example.mynote.dto.AiNotesDTO;
 import org.example.mynote.dto.AiRewriteDTO;
 import org.example.mynote.dto.AiSuggestDTO;
 import org.example.mynote.dto.DiagramGenerateDTO;
@@ -85,6 +86,11 @@ public class AiController {
     @PostMapping("/chat/stream")
     public SseEmitter chatStream(@Valid @RequestBody AiChatDTO dto) {
         return aiService.chatStream(UserContext.require(), dto);
+    }
+
+    @PostMapping("/notes")
+    public Result<RewriteVO> notes(@Valid @RequestBody AiNotesDTO dto) {
+        return Result.ok(aiService.notes(UserContext.require(), dto));
     }
 
     @PostMapping("/completion")

@@ -17,6 +17,7 @@ import org.example.mynote.dto.AiCompletionDTO;
 import org.example.mynote.dto.AiActionDTO;
 import org.example.mynote.dto.AiApplyDTO;
 import org.example.mynote.dto.AiChatDTO;
+import org.example.mynote.dto.AiNotesDTO;
 import org.example.mynote.dto.AiRewriteDTO;
 import org.example.mynote.dto.AiSuggestDTO;
 import org.example.mynote.dto.NoteUpdateDTO;
@@ -143,6 +144,62 @@ public class AiServiceImpl implements AiService {
         vo.setOfflineScenes(OFFLINE_SCENES);
         vo.setOnlineScenes(ONLINE_SCENES);
         return vo;
+    }
+
+    @Override
+    public RewriteVO notes(Long userId, AiNotesDTO dto) {
+        boolean polish = "polish".equals(dto.action());
+        if (polish && (dto.sources().size() != 1 || !dto.history().isEmpty())) {
+            throw new BizException("请逐篇生成润色预览");
+        }
+        if (!polish && dto.instruction().isBlank()) throw new BizException("请填写问题");
+        var runtime = requireRuntime(userId, dto.action());
+        var ids = dto.sources().stream().map(AiNotesDTO.Source::id).filter(java.util.Objects::nonNull).toList();
+        if (!ids.isEmpty() && (ids.size() != dto.sources().size() || ids.stream().distinct().count() != ids.size())) {
+            throw new BizException("笔记选择无效，请重新选择");
+        }
+        Map<Long, NoteDO> owned = new HashMap<>();
+        if (!ids.isEmpty()) {
+            for (var n : noteDAO.findByIdInAndUserIdAndDeletedFalse(ids, userId)) owned.put(n.getId(), n);
+            if (owned.size() != ids.size()) throw new BizException(ResultCode.NOT_FOUND, "所选笔记不可用，请重新选择");
+        }
+        // 保留勾选顺序。正文和指令分开传递，不补入同目录摘要或单篇会话。
+        var materials = objectMapper.createArrayNode();
+        int chars = 0;
+        String original = "";
+        for (var source : dto.sources()) {
+            String title = source.title();
+            String content = source.content();
+            if (source.id() != null) {
+                var note = owned.get(source.id());
+                if (!note.getRevision().equals(source.revision())) {
+                    throw new BizException(ResultCode.VERSION_CONFLICT, "笔记已变化，请刷新后重新选择");
+                }
+                title = note.getTitle();
+                content = note.getContent();
+            }
+            if (content == null || content.isBlank()) {
+                throw new BizException("第 " + (materials.size() + 1) + " 篇笔记没有正文，请移除后重试");
+            }
+            chars += content.length();
+            if (chars > 60000) throw new BizException("所选正文超过 6 万字符，请减少篇数或缩短内容");
+            int index = materials.size() + 1;
+            materials.addObject().put("序号", index).put("标题", title).put("正文", content);
+            if (polish) original = content;
+        }
+        var messages = new ArrayList<OpenAiClient.Message>();
+        messages.add(new OpenAiClient.Message("system", polish ? PromptLibrary.NOTES_POLISH : PromptLibrary.NOTES_CHAT));
+        for (var turn : dto.history()) {
+            messages.add(new OpenAiClient.Message("user", turn.question()));
+            messages.add(new OpenAiClient.Message("assistant", turn.answer()));
+        }
+        messages.add(new OpenAiClient.Message("user", "笔记资料（JSON）\n" + materials
+                + (polish ? "\n润色要求：" : "\n我的问题：") + dto.instruction()));
+        var result = new RewriteVO();
+        result.setModel(runtime.getModelName());
+        result.setOriginal(original);
+        result.setRevised(openAiClient.fullText(runtime, messages));
+        return result;
     }
 
     @Override

@@ -27,6 +27,8 @@ import type {
   NoteDetail,
   NoteHistoryItem,
   NoteItem,
+  NoteSource,
+  NoteTurn,
   NoteTypes,
   NoteTypeEdit,
   PageResult,
@@ -186,6 +188,12 @@ export const homeApi = {
 
 /** AI 助手接口 */
 export const aiApi = {
+  notes: (data: {
+    action: 'chat' | 'polish'
+    sources: NoteSource[]
+    instruction: string
+    history: NoteTurn[]
+  }, signal: AbortSignal) => post<RewritePreview>('/ai/notes', data, { signal, timeout: 130000 }),
   completion: (data: {
     noteId?: number; title: string; noteType: number; before: string; after: string; version: number; previous?: string
   }, signal: AbortSignal) => post<string>('/ai/completion', data, { signal, timeout: 9500 }),

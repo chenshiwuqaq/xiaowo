@@ -4,6 +4,7 @@ import org.example.mynote.dto.AiCompletionDTO;
 import org.example.mynote.dto.AiActionDTO;
 import org.example.mynote.dto.AiApplyDTO;
 import org.example.mynote.dto.AiChatDTO;
+import org.example.mynote.dto.AiNotesDTO;
 import org.example.mynote.dto.AiRewriteDTO;
 import org.example.mynote.dto.AiSuggestDTO;
 import org.example.mynote.vo.AiActionVO;
@@ -23,6 +24,8 @@ import java.util.List;
  * @author MyNote
  */
 public interface AiService {
+
+    RewriteVO notes(Long userId, AiNotesDTO dto);
 
     String completion(Long userId, AiCompletionDTO dto);
 

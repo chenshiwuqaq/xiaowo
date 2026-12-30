@@ -15,7 +15,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { aiApi, diagramApi, folderApi, noteApi } from '@/api'
 import { initMermaid, renderMermaid } from '@/utils/mermaid'
-import type { Diagram, FolderNode, RewritePreview } from '@/api/types'
+import type { Diagram, FolderNode, NoteItem, NoteScope, RewritePreview } from '@/api/types'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import FolderTree from '@/components/notes/FolderTree.vue'
 import NoteEditor from '@/components/notes/NoteEditor.vue'
@@ -524,6 +524,50 @@ async function removeDiagram(d: Diagram) {
 }
 
 // ---------- AI 面板 ----------
+function noteChoice(n: NoteItem) {
+  return { id: n.id, uid: n.noteUid || String(n.id), title: n.title, summary: n.summary, revision: n.revision || '' }
+}
+
+const noteScope: NoteScope = {
+  async search(keyword, offset) {
+    const rows = await noteApi.list({ keyword: keyword || undefined })
+    return rows.slice(offset, offset + 51).map(noteChoice)
+  },
+  async prepare(choices) {
+    const current = notes.current
+    if (choices.some(n => n.id === current?.id)) {
+      if (!await flushChanges() || notes.dirty || notes.current?.id !== current?.id) throw Error('请先保存当前笔记')
+    }
+    return choices.map(n => {
+      const item = notes.current?.id === n.id ? noteChoice(notes.current) : n
+      if (!item.revision) throw Error('缺少笔记版本，请重新选择')
+      return item
+    })
+  },
+  async apply(n, preview) {
+    if (applying.value || switching.value || rewriting.value || rewritePreview.value) throw Error('请先完成当前编辑')
+    applying.value = true
+    try {
+      if (notes.current?.id === n.id) {
+        editorRef.value?.sync()
+        if (pendingSave || notes.dirty || notes.current.revision !== n.revision || editorContent.value !== preview.original)
+          throw Error('原文已变化，请重新润色')
+      }
+      const detail = await aiApi.applyRewrite({
+        noteId: n.id, baseRev: n.revision, original: preview.original, revised: preview.revised, offset: 0,
+      })
+      if (notes.current?.id === n.id && !notes.dirty) {
+        notes.setSelection('')
+        onApplied(detail)
+      }
+      void notes.loadNotes().catch(() => ElMessage.warning('已写回，请刷新笔记列表'))
+      return detail.revision!
+    } finally {
+      applying.value = false
+    }
+  },
+}
+
 function onInsert(text: string, pluginResult = false) {
   editorRef.value?.insertText(text, pluginResult)
 }
@@ -1093,6 +1137,7 @@ const DIAGRAM_TYPES = [
           <AiPanel
             v-if="aiOpen"
             ref="aiPanelRef"
+            :note-scope="noteScope"
             class="work__ai"
             :note-id="notes.current.id"
             :note-type="currentType"

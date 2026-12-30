@@ -4,9 +4,10 @@ import { diffChars } from 'diff'
 import AiPanel from '../src/components/notes/AiPanel.vue'
 import { aiApi } from '../src/api'
 import { outgoing, streamChat } from './bridge'
-import type { AiStatus, NoteType, RewritePreview } from '../src/api/types'
+import type { AiStatus, NoteScope, NoteType, RewritePreview } from '../src/api/types'
 import type { Anchor, Proposal } from './review'
 const props = defineProps<{
+  noteScope: NoteScope
   anchor?: Anchor
   cloudId?: number
   type?: NoteType
@@ -89,7 +90,7 @@ onMounted(async () => {
           ? pending
             ? '本机改动尚未同步'
             : '已关联云端正文'
-          : '本机稿仅发送问题或选区，改写会保留在对话记录中'
+          : '单篇改写会保留在对话记录中'
       }}</small
     >
     <section v-if="outgoing" class="outgoing">
@@ -101,6 +102,7 @@ onMounted(async () => {
     <AiPanel
       v-if="state"
       ref="panel"
+      :note-scope="noteScope"
       :note-id="cloudId ?? null"
       :draft-action="draftAction"
       :selection="anchor?.selection || ''"

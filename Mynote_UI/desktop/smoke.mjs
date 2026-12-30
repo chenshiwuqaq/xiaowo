@@ -114,6 +114,10 @@ function fixture() {
         if (q.url === '/user/settings') Object.assign(profile, q.data)
         if (q.url === '/user/settings') return structuredClone(profile)
         if (q.url === '/ai/rewrite') return { original: q.data.selection, revised: '清新薄荷' }
+        if (q.url === '/ai/notes') {
+          const original = q.data.sources[0].content
+          return { original, revised: q.data.action === 'chat' ? '综合回答 [1] [2]' : '润色后 ' + original }
+        }
         if (q.url === '/user/profile') return structuredClone(profile)
         if (q.url === '/ai/status') return { configured: true, model: 'fixture' }
         if (q.url === '/ai/tools')
@@ -131,7 +135,7 @@ function fixture() {
         return []
       }
       if (op === 'status') return structuredClone(status)
-      if (op === 'list') return structuredClone(notes.slice(q.offset, q.offset + 51))
+      if (op === 'list') return structuredClone(notes.filter(n => n.title.includes(q.term || '')).slice(q.offset, q.offset + 51))
       if (op === 'home')
         return { recent: notes.slice(0, 3), pinned: notes.slice(1, 2), estimate: 8, stats: null }
       if (op === 'get') return structuredClone(notes[q.id - 1])
@@ -366,6 +370,46 @@ function fixture() {
       await wait(50)
       await tap('取消', '.outgoing button')
       checks.cancelBeforeSend = chats.length === 3
+      notes[1].fields = { ...fields, title: notes[1].title, content: '灵感全文' }
+      notes[2].fields = { ...fields, title: notes[2].title, content: '阅读全文' }
+      document.querySelector('.ai__choose').click()
+      const search = await until(() => document.querySelector('.scope input[type=search]'))
+      for (const term of ['灵感', '阅读']) {
+        search.value = term
+        search.dispatchEvent(new Event('input', { bubbles: true }))
+        await wait(350)
+        document.querySelector('.matches input').click()
+      }
+      await wait(50)
+      checks.scopeSelection = document.querySelectorAll('.scope .chip').length === 2
+      if (stop('scope')) return
+      const field = document.querySelector('.scope textarea')
+      field.value = '比较一下'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+      await wait(20)
+      const batch = () => requests.filter(r => r.url === '/ai/notes')
+      const buttons = '.el-overlay:last-of-type .notes-scope-confirm button'
+      await tap('发送问题')
+      const review = document.querySelector('.notes-scope-confirm').innerText
+      await tap('取消', buttons)
+      await wait(300)
+      checks.scopeCancel = !batch().length && review.includes('灵感') && review.includes('阅读')
+      await tap('发送问题')
+      await tap('确认发送', buttons)
+      await until(() => document.querySelector('.answers')?.innerText.includes('综合回答'))
+      checks.scopeChat = batch()[0].data.sources.map(n => n.content).join(',') === '灵感全文,阅读全文'
+      await tap('逐篇润色')
+      await tap('生成润色预览')
+      await tap('确认发送', buttons)
+      await until(() => document.querySelectorAll('.review-row').length === 2)
+      checks.scopePreview = batch().length === 3 && notes[1].rev === 1 && notes[2].rev === 1
+      await tap('查看差异')
+      await tap('跳过此篇', '.el-dialog button')
+      await wait(320)
+      await tap('查看差异')
+      await tap('确认写回此篇', '.el-dialog button')
+      await wait(320)
+      checks.scopeApply = notes[1].rev === 1 && notes[2].fields.content === '润色后 阅读全文' && inserted.id === 3
       await tap('关闭', '.writer-bar button')
       await tap('设置', '.rail button')
       await tap('外观偏好')

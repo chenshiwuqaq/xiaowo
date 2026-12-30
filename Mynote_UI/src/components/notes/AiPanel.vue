@@ -11,6 +11,7 @@ import AppSelect from '@/components/common/AppSelect.vue'
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import ExtensionArguments from './ExtensionArguments.vue'
+import AiNoteSelection from './AiNoteSelection.vue'
 import { runPlugin } from './pluginRun'
 import { operations } from '@/api/composition'
 import { aiApi, aiToolApi } from '@/api'
@@ -21,6 +22,7 @@ import type {
   AiSession,
   AiTool,
   NoteType,
+  NoteScope,
   AiToolRunResult,
   AiToolTextData,
   KnowledgeResult,
@@ -33,6 +35,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { renderMarkdown } from '@/utils/markdown'
 
 const props = defineProps<{
+  noteScope: NoteScope
   noteId: number | null
   draftAction?: (label: string, instruction?: string) => Promise<string>
   pendingSave: boolean
@@ -92,6 +95,7 @@ const busyAction = ref<string | null>(null)
 // ---------- 侧边栏导航 ----------
 type TabKey = 'tools' | 'plugins' | 'chat'
 const activeTab = ref<TabKey>(props.testingExtension ? 'plugins' : 'tools')
+const selecting = ref(false)
 const extension = (tool: AiTool) => tool.id.startsWith('ext:')
 const testing = (tool: AiTool) => tool.id.startsWith('ext:' + props.testingExtension + ':')
 const showAllPlugins = ref(false)
@@ -493,6 +497,7 @@ function setQuestion(text: string) {
 
 /** 把问题填进输入框并切到问答页：放大输入框、聚焦并把光标放到末尾，方便直接改 */
 function fillQuestion(text: string) {
+  selecting.value = false
   input.value = text
   activeTab.value = 'chat'
   nextTick(() => {
@@ -537,6 +542,7 @@ function openTools() {
 }
 
 function quickAction(key: string, instruction?: string) {
+  selecting.value = false
   if (key === 'chat') return fillQuestion(input.value)
   if (key === 'plugins') { activeTab.value = 'plugins'; return }
   if (key === 'tools') return openTools()
@@ -570,7 +576,13 @@ defineExpose({ setQuestion, quickAction })
       <button type="button" class="btn btn--sm" @click="emit('openSettings')">去配置模型</button>
     </div>
 
-    <div class="ai__layout">
+    <button v-if="!selecting" class="ai__choose" type="button"
+      :disabled="streaming || busyRewrite || reviewing" @click="selecting = true">
+      <span>＋ 选择笔记</span><span class="muted">多篇提问 / 润色</span>
+    </button>
+    <AiNoteSelection v-if="selecting" :key="noteId ?? 'local'" :scope="noteScope"
+      :reviewing="reviewing" @close="selecting = false" />
+    <div v-show="!selecting" class="ai__layout">
       <!-- 侧边栏导航：切换主区域内容 -->
       <nav class="ai__nav">
         <button type="button" class="ai__nav-item" :class="{ 'is-active': activeTab === 'tools' }" @click="openTools">
@@ -851,6 +863,22 @@ defineExpose({ setQuestion, quickAction })
 </template>
 
 <style scoped>
+.ai__choose {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin: 8px 12px 0;
+  padding: 7px 10px;
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--paper-line);
+  color: var(--brand-text);
+  background: var(--paper-muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.ai__choose:hover { background: var(--brand-soft); }
+.ai__choose:disabled { opacity: .55; cursor: default; }
 .agent-tools { font-size: 12px; overflow-wrap: anywhere; }
 .agent-tools summary { cursor: pointer; color: var(--brand-text); }
 .agent-tools label { display: block; }

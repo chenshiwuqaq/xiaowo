@@ -44,6 +44,7 @@ import { useWorkspace } from './useWorkspace'
 const {
   accepted,
   applyResult,
+  noteScope,
   dirty,
   homeNote,
   equip,
@@ -953,6 +954,7 @@ const date = (v: number) =>
       </article>
       <Online
         v-if="assistant"
+        :note-scope="noteScope"
         :key="anchor?.uid"
         :anchor="anchor"
         :cloud-id="(anchor && note?.serverId) || undefined"

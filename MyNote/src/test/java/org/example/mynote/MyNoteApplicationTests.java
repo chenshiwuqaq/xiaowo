@@ -100,6 +100,57 @@ class MyNoteApplicationTests {
     }
 
     @Test
+    void selectedNotesUseOnlyOrderedOwnedFullTextsAndCheckRevisions() {
+        model(userId, "default");
+        var doc = new NoteSaveDTO();
+        doc.setTitle("另一篇");
+        doc.setContent("a".repeat(4100) + "中间内容" + "b".repeat(3000));
+        var other = library.create(doc);
+        doc.setContent("同目录未选内容");
+        library.create(doc);
+        var first = new AiNotesDTO.Source(other.getId(), Long.valueOf(other.getRevision()), null, null);
+        var second = new AiNotesDTO.Source(noteId, 1L, null, null);
+        var history = List.of(new AiNotesDTO.Turn("上次问题", "上次回答"));
+        when(client.fullText(any(), anyList())).thenAnswer(call -> {
+            List<OpenAiClient.Message> messages = call.getArgument(1);
+            assertEquals(4, messages.size());
+            assertEquals("上次回答", messages.get(2).getContent());
+            var input = messages.get(3).getContent();
+            assertTrue(input.contains("中间内容"));
+            assertTrue(input.indexOf("中间内容") < input.indexOf("原文，原文"));
+            assertFalse(input.contains("同目录未选内容"));
+            return "综合回答";
+        });
+        assertEquals("综合回答", ai.notes(userId, new AiNotesDTO("chat", List.of(first, second), "比较", history)).getRevised());
+        var foreign = notes.findById(noteId).orElseThrow();
+        foreign.setUserId(createUser());
+        notes.save(foreign);
+        assertThrows(BizException.class, () -> ai.notes(userId, new AiNotesDTO("chat", List.of(first, second), "比较", history)));
+        var stale = new AiNotesDTO.Source(other.getId(), 9999L, null, null);
+        assertThrows(BizException.class, () -> ai.notes(userId, new AiNotesDTO("polish", List.of(stale), "", List.of())));
+        assertThrows(BizException.class, () -> ai.notes(userId, new AiNotesDTO("chat", List.of(first, first), "比较", history)));
+        verify(client, times(1)).fullText(any(), anyList());
+    }
+
+    @Test
+    void selectedPolishIsPreviewOnlyAndSupportsLocalDrafts() {
+        model(userId, "default");
+        var cloud = new AiNotesDTO.Source(noteId, 1L, null, null);
+        var local = new AiNotesDTO.Source(null, null, "本机", "本机原文");
+        when(client.fullText(any(), anyList())).thenReturn("改后");
+        for (var source : List.of(cloud, local)) {
+            var preview = ai.notes(userId, new AiNotesDTO("polish", List.of(source), "简洁", List.of()));
+            assertEquals(source == cloud ? "原文，原文" : "本机原文", preview.getOriginal());
+            assertEquals("改后", preview.getRevised());
+        }
+        assertEquals("原文，原文", library.detail(noteId).getContent());
+        var large = new AiNotesDTO.Source(null, null, "大稿", "字".repeat(60000));
+        assertThrows(BizException.class, () -> ai.notes(userId, new AiNotesDTO("chat", List.of(large, local), "比较", List.of())));
+        assertThrows(BizException.class, () -> ai.notes(userId, new AiNotesDTO("polish", List.of(cloud, local), "", List.of())));
+        verify(client, times(2)).fullText(any(), anyList());
+    }
+
+    @Test
     void connectionCheckUsesEditsAndKeepsStoredKeyAtOriginalAddress() {
         Long id = model(userId, "stored");
         var dto = new AiTestDTO();

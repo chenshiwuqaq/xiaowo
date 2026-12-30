@@ -327,6 +327,24 @@ export interface ReferenceResult {
   onlineError?: string | null
 }
 
+export interface NoteChoice {
+  id: number
+  uid: string
+  revision: string
+  title: string
+  summary?: string | null
+}
+
+export interface NoteScope {
+  search: (keyword: string, offset: number) => Promise<NoteChoice[]>
+  prepare: (choices: NoteChoice[]) => Promise<PreparedNote[]>
+  apply: (note: PreparedNote, preview: RewritePreview) => Promise<string>
+}
+
+export type PreparedNote = NoteChoice & { content?: string }
+export type NoteSource = { id: number; revision: string } | { title: string; content: string }
+export type NoteTurn = { question: string; answer: string }
+
 export interface RewritePreview {
   original: string
   revised: string
