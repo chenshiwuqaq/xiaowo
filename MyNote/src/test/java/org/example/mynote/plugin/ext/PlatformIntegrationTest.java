@@ -60,12 +60,15 @@ class PlatformIntegrationTest {
         return out.toByteArray();
     }
     @AfterEach void after(){UserContext.clear();}
-    @Test void installAndWrite() throws Exception {
-        for(var name:List.of("10_extensions","11_plugin_composition","14_plugin_platform")) {
+    private void migrate(String... names) throws IOException {
+        for(var name:names) {
             var sql=Files.readString(Path.of("sql",name+".sql")).replace(" CHARACTER SET ascii","").replace(" COLLATE ascii_bin","")
                     .replace(" ENGINE=InnoDB DEFAULT CHARSET=utf8mb4","");
             for(var statement:sql.split(";")) if(!statement.isBlank()) db.execute(statement);
         }
+    }
+    @Test void installAndWrite() throws Exception {
+        migrate("10_extensions","11_plugin_composition");
         long author=user("root"),user=user("newuser");
         UserContext.set(user);
         var request=new MockHttpServletRequest();
@@ -99,6 +102,10 @@ class PlatformIntegrationTest {
         controller.save(id,append);
         assertEquals("正文\n\n追加",notes.detail(note).getContent());
         assertThrows(BizException.class,()->controller.save(id,new PlatformController.Write(rev,"append",null,UUID.randomUUID(),"more","笔记","追",0L,note,append.baseRev(),false)));
+        // Adding the dedicated tables must not invalidate outstanding retries.
+        assertEquals(5,db.queryForObject("select count(*) from mn_plugin_argument",Integer.class));
+        migrate("14_plugin_platform");
+        assertEquals(note,controller.save(id,write).getData().noteId());
         var tool=new AiToolDO();
         tool.setUserId(user);tool.setEnabled(true);tool.setName("导入");tool.setToolId("importer");
         tool.setRenderType("text");tool.setSystemPrompt(PluginSpec.FLOW);
@@ -125,6 +132,15 @@ class PlatformIntegrationTest {
         assertThrows(BizException.class,()->controller.save(id,write));
         store.uninstall(user,id);
         assertEquals("笔记",notes.detail(note).getTitle());
+        assertEquals(0,db.queryForObject("select count(*) from mn_plugin_argument",Integer.class));
+        store.install(user,id,m.permissions(),m.platform().digest());
+        String fresh=controller.status(id).getData().revision();
+        var second=new PlatformController.Write(fresh,"save",null,write.operation(),"src","新笔记","正文",0L,null,null,false);
+        long another=controller.save(id,second).getData().noteId();
+        assertNotEquals(note,another);
+        assertEquals(another,controller.save(id,second).getData().noteId());
+        assertEquals(1,db.queryForObject("select count(*) from mn_ext_v2_write",Integer.class));
+        store.uninstall(user,id);
         assertEquals(0,db.queryForObject("select count(*) from mn_ext_v2_write",Integer.class));
     }
     @Test void authorPackageAndUnknownCapability() throws Exception {

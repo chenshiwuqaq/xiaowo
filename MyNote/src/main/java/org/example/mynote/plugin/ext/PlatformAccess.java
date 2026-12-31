@@ -13,10 +13,11 @@ import static org.example.mynote.plugin.ext.V2Package.require;
 @RequiredArgsConstructor
 public class PlatformAccess {
     private final ExtensionStore store;
+    private final PlatformStorage storage;
     private final JdbcTemplate db;
     private final HttpServletRequest request;
     private final PluginAccounts accounts;
-    record Host(ExtensionStore.Installed item,String install,String pid,String login,String grantedAt) {
+    record Host(ExtensionStore.Installed item,String install,String pid,String login,String grantedAt,boolean compatibility) {
         Manifest m(){return item.manifest();}
         V2Package.Plan plan(){return m().platform();}
         String revision(){return String.valueOf(item.revision());}
@@ -35,9 +36,7 @@ public class PlatformAccess {
         var item=store.installed(user,id);
         require(item.manifest().v2(),"此版本没有平台入口");
         store.check(user,item.manifest());
-        var host=db.query("SELECT install_id,plugin_id,granted_at FROM mn_ext_v2_install WHERE user_id=? AND release_id=? AND digest=?",
-                (r,n)->new Host(item,r.getString(1),r.getString(2),V2Package.digest(request.getHeader("Authorization")),r.getString(3)),
-                user,id,item.manifest().platform().digest()).stream().findFirst().orElseThrow(ExtensionStore::missing);
+        var host=storage.resolve(user,item,V2Package.digest(request.getHeader("Authorization")));
         require(revision==null || host.revision().equals(revision),"安装已变更，请重新打开");
         return host;
     }

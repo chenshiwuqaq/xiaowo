@@ -36,6 +36,7 @@ public class ExtensionStore {
                 rs.getTimestamp(6).toLocalDateTime());
     }
     private final PluginStore plugins;
+    private final PlatformStorage storage;
     private final ServiceRegistry registry;
     private final PluginAccounts accounts;
     @org.springframework.beans.factory.annotation.Value("${XIAOWO_PLUGIN_V2:root}")
@@ -171,12 +172,8 @@ public class ExtensionStore {
                 grants_json=VALUES(grants_json),revision=revision+1
                 """,user,listing.getKey(),m.id(),id,encode(grants),UUID.randomUUID().getMostSignificantBits());
         accounts.clear(user,pid);
-        if (m.v2()) {
-            db.update("""
-                INSERT INTO mn_ext_v2_install(install_id,user_id,plugin_id,release_id,digest) VALUES(?,?,?,?,?)
-                ON DUPLICATE KEY UPDATE release_id=VALUES(release_id),digest=VALUES(digest),granted_at=CURRENT_TIMESTAMP(3)
-                """,UUID.randomUUID().toString(),user,pid,id,digest);
-        } else db.update("DELETE FROM mn_ext_v2_install WHERE user_id=? AND plugin_id=?",user,pid);
+        if (m.v2()) storage.install(user,pid,id,digest);
+        else storage.clear(user,pid);
         plugins.clear(user,pid);
         db.update("DELETE FROM mn_plugin_binding WHERE user_id=? AND release_id IN (SELECT id FROM mn_ext_release WHERE author_id=? AND plugin_key=? AND id<>?)",
                 user,listing.getKey(),m.id(),id);
@@ -192,7 +189,7 @@ public class ExtensionStore {
         var key=pluginOf(user,id);
         plugins.clear(user,PluginStore.extension(key.authorId,key.key));
         accounts.clear(user,PluginStore.extension(key.authorId,key.key));
-        db.update("DELETE FROM mn_ext_v2_install WHERE user_id=? AND release_id=?",user,id);
+        storage.clear(user,PluginStore.extension(key.authorId,key.key));
         db.update("DELETE FROM mn_plugin_argument WHERE user_id=? AND plugin_id=?",user,PluginStore.extension(key.authorId,key.key));
         db.update("DELETE FROM mn_plugin_binding WHERE user_id=? AND release_id=?",user,id);
         if (db.update("DELETE FROM mn_ext_install WHERE user_id=? AND release_id=?",user,id)==0) throw missing();

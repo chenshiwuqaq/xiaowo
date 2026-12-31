@@ -7,7 +7,6 @@ import org.example.mynote.common.*;
 import org.example.mynote.dto.*;
 import org.example.mynote.plugin.PluginStore;
 import org.example.mynote.service.NoteService;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
@@ -23,7 +22,7 @@ public class PlatformController {
     private final PluginStore plugins;
     private final PluginAccounts accounts;
     private final NoteService notes;
-    private final JdbcTemplate db;
+    private final PlatformStorage storage;
     private final ServiceRegistry registry;
     private final ObjectMapper json;
     private final JsRunner js;
@@ -174,16 +173,15 @@ public class PlatformController {
         }
         String source=plugins.hash(account,action.from(),w.source);
         String digest=plugins.hash(source,w.title,w.content,w.folderId,w.target,w.baseRev);
-        var old=db.query("SELECT request_digest,note_id FROM mn_ext_v2_write WHERE install_id=? AND operation_id=?",
-                (r,n)->Map.entry(r.getString(1),r.getLong(2)),h.install(),w.operation.toString());
-        if (!old.isEmpty()) {
-            require(old.get(0).getKey().equals(digest),"操作内容已变化，请重新确认");
-            return Result.ok(new Saved(old.get(0).getValue(),false));
+        long user=UserContext.require();
+        var old=storage.receipt(user,h,w.operation);
+        if (old.isPresent()) {
+            require(old.get().digest().equals(digest),"操作内容已变化，请重新确认");
+            return Result.ok(new Saved(old.get().note(),false));
         }
         if (!w.another) {
-            var prior=db.query("SELECT note_id FROM mn_ext_v2_write WHERE install_id=? AND source_digest=? ORDER BY created_at DESC LIMIT 1",
-                    (r,n)->r.getLong(1),h.install(),source);
-            if (!prior.isEmpty()) return Result.ok(new Saved(prior.get(0),true));
+            var prior=storage.previous(user,h,source);
+            if (prior.isPresent()) return Result.ok(new Saved(prior.get(),true));
         }
         long note;
         if (create) {
@@ -202,8 +200,7 @@ public class PlatformController {
             dto.setContent(Objects.toString(original.getContent(),"")+"\n\n"+w.content);
             note=notes.update(w.target,dto).getId();
         }
-        db.update("INSERT INTO mn_ext_v2_write(install_id,operation_id,request_digest,source_digest,note_id) VALUES(?,?,?,?,?)",
-                h.install(),w.operation.toString(),digest,source,note);
+        storage.remember(user,h,w.operation,digest,source,note);
         store.log(UserContext.require(),"v2:"+id+":"+(create?"create":"append"),"success");
         return Result.ok(new Saved(note,false));
     }
