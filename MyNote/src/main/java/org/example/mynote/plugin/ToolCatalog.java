@@ -15,6 +15,7 @@ import static org.example.mynote.plugin.PluginSpec.*;
 @RequiredArgsConstructor
 public class ToolCatalog {
     private final PluginStore store;
+    final PlatformAccess platform;
     private final ExtensionStore extensions;
     private final AiToolDAO users;
     private final MarketPluginDAO market;
@@ -132,7 +133,18 @@ public class ToolCatalog {
         for (var r:extensions.catalog(user)) {
             if (!r.installed()) continue;
             var m=r.manifest();
+            if (m.v2()) {
+                if (!extensions.available(user,m)) continue;
+                for (var entry:m.platform().entries()) if (entry.surface().equals("workflow")) {
+                    var key=new Target(r.pluginId(),"pick-"+entry.page(),Integer.parseInt(m.version().split("[.]")[0]),
+                            m.name()+" · 选择文字");
+                    var picker=new Tool("pick:"+r.id()+":"+entry.page(),key,r.authorName(),"picker",m.version(),
+                            r.enabled(),true,false,false,Set.of("手动选择文字，仅供本次工作流整理"),List.of(),List.of(),m.platform().digest());
+                    all.put(picker.runtime,new Entry(picker,null,EMPTY,null));
+                }
+            }
             for (var tool:m.tools()) {
+                if (!m.workflow(tool.name())) continue;
                 var key=new Target(r.pluginId(),tool.name(),Integer.parseInt(m.version().split("\\.")[0]),m.name()+" · "+tool.name());
                 var personal=store.arguments(user,key);
                 var t=new Tool("ext:"+r.id()+":"+tool.name(),key,r.authorName()+" #"+r.authorId(),m.runtime(),m.version(),

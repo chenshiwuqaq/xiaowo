@@ -1,12 +1,12 @@
 /**
- * 四类用户插件的统一说明与示例。
+ * 用户插件的统一说明与示例。
  *
  * 类型由现有数据推导，不单独存储：
  * - 提示词 / XW/1：AI 插件（mn_ai_tool）按 systemPrompt 是否以 #!xw 开头区分；
  * - JavaScript / MCP：扩展版本（mn_ext_release）按 manifest.runtime 区分。
  * 示例内容与项目实现（PLUGINS.md、runtime/README.md、示例插件）保持一致。
  */
-export type PluginKind = 'prompt' | 'xw' | 'js' | 'mcp'
+export type PluginKind = 'prompt' | 'xw' | 'js' | 'mcp' | 'v2'
 
 export interface PluginExample {
   title: string
@@ -90,6 +90,18 @@ heading ## 行动清单`,
         ],
       },
     ],
+  },
+  {
+    id:'v2',label:'站内插件 V2',
+    summary:'上传 ZIP 进行校验和预览。页面只接受标准组件，工具使用已审核的服务或受限 JavaScript。',
+    glossary:[{term:'manifest.json',text:'声明版本、权限、入口和页面路径'},{term:'pages / tools',text:'分别存放页面和工具契约 JSON'}],
+    examples:[{title:'CSV 导入',code:`manifest.json
+{"schemaVersion":2,"minHostApi":2,"id":"my-csv","name":"CSV 导入","description":"本机预览","version":"1.0.0",
+"entries":[{"surface":"library","page":"files","context":"none"}],"pages":{"files":"pages/files.json"},
+"permissions":["files.select","notes.create"],"actions":[{"id":"save","type":"notes.previewCreate","from":"files"}]}
+
+pages/files.json
+{"type":"files","title":"导入 CSV","accept":["csv"]}`,notes:['将上述两个文件按路径打包，解压后上限 512 KiB。','可从市场下载完整示例，修改 ID 和版本后再上传。']}]
   },
   {
     id: 'js',

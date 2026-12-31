@@ -75,7 +75,7 @@ public class WebConfig implements WebMvcConfigurer {
      * @return CORS 过滤器
      */
     @Bean
-    public CorsFilter corsFilter() {
+    public CorsFilter corsFilter(org.example.mynote.plugin.ext.ServiceRegistry plugins) {
         CorsConfiguration config = new CorsConfiguration();
         config.addAllowedOriginPattern("http://localhost:*");
         config.addAllowedOriginPattern("http://127.0.0.1:*");
@@ -87,6 +87,12 @@ public class WebConfig implements WebMvcConfigurer {
         config.setMaxAge(3600L);
         config.addExposedHeader("Content-Disposition");
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
+        var callback = new CorsConfiguration();
+        plugins.callbackOrigins().forEach(callback::addAllowedOrigin);
+        callback.addAllowedMethod("POST");
+        callback.addAllowedHeader("Content-Type");
+        callback.setAllowCredentials(true);
+        source.registerCorsConfiguration("/api/auth/plugin-return", callback);
         source.registerCorsConfiguration("/**", config);
         return new CorsFilter(source);
     }

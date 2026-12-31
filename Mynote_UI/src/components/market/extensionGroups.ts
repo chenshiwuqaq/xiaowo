@@ -22,7 +22,7 @@ export function compareVersions(a: Release, b: Release): number {
 export function groupReleases(
   releases: Release[],
   chosen: Record<string, number>,
-  options: { mineOnly?: boolean; runtime?: 'js' | 'mcp'; query?: string; installedOnly?: boolean } = {},
+  options: { mineOnly?: boolean; runtime?: 'js' | 'mcp' | 'v2'; query?: string; installedOnly?: boolean } = {},
 ): ExtensionGroup[] {
   const all = new Map<string, Release[]>()
   const keyword = (options.query ?? '').trim().toLowerCase()

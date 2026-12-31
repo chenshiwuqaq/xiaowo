@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 2,
+  "minHostApi": 2,
+  "id": "qq-files",
+  "name": "QQ 文件",
+  "description": "选择已下载的文件或目录，在本机筛选、预览后分篇或合并保存。",
+  "version": "2.0.0",
+  "entries": [
+    {
+      "surface": "library",
+      "page": "files",
+      "context": "none"
+    },
+    {
+      "surface": "toolbar",
+      "page": "files",
+      "context": "note"
+    },
+    {
+      "surface": "selection",
+      "page": "files",
+      "context": "selection"
+    },
+    {
+      "surface": "workflow",
+      "context": "none",
+      "page": "files"
+    }
+  ],
+  "pages": {
+    "files": "pages/files.json"
+  },
+  "permissions": [
+    "notes.create",
+    "notes.append",
+    "files.select",
+    "workflow.select"
+  ],
+  "actions": [
+    {
+      "id": "save",
+      "type": "notes.previewCreate",
+      "from": "files"
+    },
+    {
+      "id": "append",
+      "type": "notes.previewAppend",
+      "from": "files"
+    }
+  ],
+  "optionalPermissions": [
+    "files.parse"
+  ]
+}

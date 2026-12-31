@@ -1,0 +1,17 @@
+{
+  "type": "files",
+  "title": "从下载目录导入",
+  "accept": [
+    "txt",
+    "md",
+    "markdown",
+    "csv",
+    "log",
+    "json",
+    "tsv"
+  ],
+  "documents": [
+    "docx",
+    "pptx"
+  ]
+}

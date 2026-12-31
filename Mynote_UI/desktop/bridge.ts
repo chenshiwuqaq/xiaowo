@@ -101,7 +101,7 @@ async function request<T>(method: string, url: string, data?: unknown, extra: Op
     /^\/ai\/(suggest|action|rewrite|references|knowledge|diagram|config\/test|tools\/(agent(\/resume)?|run|trial))$/.test(
       url,
     ) ||
-    (method !== 'GET' && (/^\/(market|extensions)(\/|$)/.test(url) || url === '/ai/tools/mine'))
+    (method !== 'GET' && !/^\/extensions\/\d+\/platform\/(connection|call|parse|save|pick)$/.test(url) && (/^\/(market|extensions)(\/|$)/.test(url) || url === '/ai/tools/mine'))
   ) {
     await confirmSend(url, data instanceof FormData ? '上传所选插件包' : (data ?? extra.params), extra.signal)
   }

@@ -14,6 +14,8 @@ import ExtensionArguments from './ExtensionArguments.vue'
 import AiNoteSelection from './AiNoteSelection.vue'
 import AiNoteRewrites from './AiNoteRewrites.vue'
 import { source } from './noteSources'
+import WorkflowPicker from './WorkflowPicker.vue'
+import PluginEntries from './PluginEntries.vue'
 import { runPlugin } from './pluginRun'
 import { operations } from '@/api/composition'
 import { aiApi, aiToolApi } from '@/api'
@@ -39,6 +41,7 @@ import type {
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { renderMarkdown } from '@/utils/markdown'
 
+const workflowPicker=ref<InstanceType<typeof WorkflowPicker>>()
 const props = defineProps<{
   noteScope: NoteScope
   noteId: number | null
@@ -489,7 +492,7 @@ async function runTool(tool: AiTool, args?: Record<string, unknown>, suggested =
       (props.noteId===noteId && !props.pendingSave && (props.selection||undefined)===selection))
     confirming=true
     const result=await runPlugin(tool,noteId,selection,args,continuation,trialStep.value[tool.id],valid,
-      inputMemory[tool.id]??={},partial=>{toolResults.value[partial.toolId]=partial},sources,contextField)
+      inputMemory[tool.id]??={},partial=>{toolResults.value[partial.toolId]=partial},sources,contextField,workflowPicker.value?.choose)
     if(!result||!valid())return
     toolResults.value = { ...toolResults.value, [tool.id]: result }
     if (suggested && answer.value) {
@@ -680,6 +683,7 @@ defineExpose({ setQuestion, quickAction })
       <button type="button" class="btn btn--sm" @click="emit('openSettings')">去配置模型</button>
     </div>
 
+    <WorkflowPicker ref="workflowPicker" />
     <AiNoteSelection ref="picker" v-model="chosen" :key="noteId ?? 'local'" :scope="noteScope"
       :busy="streaming || busyRewrite || reviewing || !!busyAction || !!busyTool || scopeBusy" />
     <div class="ai__layout">
@@ -767,6 +771,7 @@ defineExpose({ setQuestion, quickAction })
 
         <!-- 插件（动态工具） -->
         <div v-if="activeTab === 'plugins'" class="ai__tab">
+          <PluginEntries :note-id="noteId" :selection="selection" :multiple="scoped" :pending="pendingSave" @insert="text=>emit('insert',text,true)"/>
           <div v-if="toolsError" class="ai__reason" role="alert">
             {{ toolsError }} <button type="button" class="btn btn--sm" @click="loadTools">重新加载</button>
           </div>

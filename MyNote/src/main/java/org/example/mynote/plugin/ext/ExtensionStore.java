@@ -36,6 +36,55 @@ public class ExtensionStore {
                 rs.getTimestamp(6).toLocalDateTime());
     }
     private final PluginStore plugins;
+    private final ServiceRegistry registry;
+    private final PluginAccounts accounts;
+    @org.springframework.beans.factory.annotation.Value("${XIAOWO_PLUGIN_V2:root}")
+    private String rollout;
+    private volatile boolean seeded;
+
+    boolean pilot(long user) {
+        if ("all".equals(rollout)) return true;
+        if ("off".equals(rollout)) return false;
+        var names=Arrays.asList(rollout.split(","));
+        return names.contains(String.valueOf(user)) || names.contains("root") && Boolean.TRUE.equals(
+                db.queryForObject("SELECT EXISTS(SELECT 1 FROM mn_user WHERE id=? AND account='root')",Boolean.class,user));
+    }
+    void requirePilot(long user) {
+        if (!pilot(user)) throw new BizException("插件平台 V2 暂未向此账号开放");
+    }
+    private synchronized void seed() {
+        if (seeded) return;
+        var authors=db.query("SELECT id FROM mn_user WHERE account='root'",(r,n)->r.getLong(1));
+        if (authors.isEmpty()) return;
+        try {
+            var resolver=new org.springframework.core.io.support.PathMatchingResourcePatternResolver();
+            var bundles=new TreeMap<String,Map<String,String>>();
+            for (var resource:resolver.getResources("classpath*:platform/*/**/*.json")) {
+                var url=resource.getURL().toString();
+                String[] pair=url.substring(url.lastIndexOf("/platform/")+10).split("/",2);
+                try (var input=resource.getInputStream()) {
+                    bundles.computeIfAbsent(pair[0],k->new TreeMap<>()).put(pair[1],new String(input.readAllBytes(),java.nio.charset.StandardCharsets.UTF_8));
+                }
+            }
+            for (var files:bundles.values()) {
+                try {
+                    var m=new V2Package(json,files,registry).compile();
+                    db.update("INSERT IGNORE INTO mn_ext_release(author_id,plugin_key,version,manifest,source,published) VALUES(?,?,?,?,?,1)",
+                            authors.get(0),m.id(),m.version(),encode(m),encode(files));
+                } catch (BizException e) {
+                    org.slf4j.LoggerFactory.getLogger(ExtensionStore.class).warn("内置插件不可用 {}",e.getMessage());
+                }
+            }
+            seeded=true;
+        } catch (java.io.IOException e) {throw new BizException("内置插件包无法读取");}
+    }
+    void check(long user,Manifest m) {
+        requirePilot(user);
+        registry.check(m,false);
+    }
+    public boolean available(long user,Manifest m) {
+        try {check(user,m);return true;} catch (BizException e) {return false;}
+    }
     private final JdbcTemplate db;
     private final ObjectMapper json;
 
@@ -62,6 +111,8 @@ public class ExtensionStore {
             """;
 
     public List<Listing> catalog(long user) {
+        boolean allowed=pilot(user);
+        if (allowed && !seeded) seed();
         return db.query("""
                 SELECT r.id,r.author_id,r.published,r.manifest,r.created_at,i.release_id,
                   (SELECT COUNT(*) FROM mn_ext_like l WHERE l.author_id=r.author_id AND l.plugin_key=r.plugin_key),
@@ -80,7 +131,7 @@ public class ExtensionStore {
                         rs.getObject(6)!=null,manifest.portable(),rs.getTimestamp(5).toLocalDateTime(),
                         rs.getLong(7),rs.getLong(8),rs.getLong(9),rs.getBoolean(10),rs.getString(11),
                         PluginStore.extension(rs.getLong(2),rs.getString(12)),authorized && rs.getBoolean(13),rs.getObject(14,Long.class),rs.getBoolean(15));
-                },user,user,user);
+                },user,user,user).stream().filter(r->!r.manifest().v2() || allowed || r.installed()).toList();
     }
 
     Installed download(long user, long id) {
@@ -92,25 +143,42 @@ public class ExtensionStore {
     void publish(long user, long id, boolean value) {
         if (value) {
             var item=download(user,id);
+            if (item.manifest().v2()) {
+                check(user,item.manifest());
+                registry.check(item.manifest(),true);
+            }
             PluginSpec.checkPublic(encode(item.manifest().portable())+" "+Objects.toString(item.source(),""));
         }
         if (db.update("UPDATE mn_ext_release SET published=? WHERE id=? AND author_id=?",value,id,user)==0) throw missing();
     }
 
     @Transactional
-    public void install(long user, long id, Set<String> grants) {
+    public void install(long user, long id, Set<String> grants,String digest) {
         var listing = db.query("SELECT author_id,manifest FROM mn_ext_release WHERE id=? AND (published=1 OR author_id=?) FOR UPDATE",
                 (rs,n) -> Map.entry(rs.getLong(1),decode(rs.getString(2),Manifest.class)),id,user)
                 .stream().findFirst().orElseThrow(ExtensionStore::missing);
         var m = listing.getValue();
+        String pid=PluginStore.extension(listing.getKey(),m.id());
+        if (m.v2()) {
+            requirePilot(user);
+            if (!m.platform().digest().equals(digest)) throw new BizException("请重新核对插件版本与接收方");
+            registry.check(m,true);
+        }
         if (!m.permissions().equals(grants)) throw new BizException("请逐项核对并授权所列权限");
         db.update("""
                 INSERT INTO mn_ext_install(user_id,author_id,plugin_key,release_id,grants_json,state_json,revision)
                 VALUES(?,?,?,?,?,'{}',?) ON DUPLICATE KEY UPDATE release_id=VALUES(release_id),
                 grants_json=VALUES(grants_json),revision=revision+1
                 """,user,listing.getKey(),m.id(),id,encode(grants),UUID.randomUUID().getMostSignificantBits());
-        plugins.clear(user,PluginStore.extension(listing.getKey(),m.id()));
-        db.update("DELETE b FROM mn_plugin_binding b JOIN mn_ext_release r ON r.id=b.release_id WHERE b.user_id=? AND r.author_id=? AND r.plugin_key=? AND r.id<>?",
+        accounts.clear(user,pid);
+        if (m.v2()) {
+            db.update("""
+                INSERT INTO mn_ext_v2_install(install_id,user_id,plugin_id,release_id,digest) VALUES(?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE release_id=VALUES(release_id),digest=VALUES(digest),granted_at=CURRENT_TIMESTAMP(3)
+                """,UUID.randomUUID().toString(),user,pid,id,digest);
+        } else db.update("DELETE FROM mn_ext_v2_install WHERE user_id=? AND plugin_id=?",user,pid);
+        plugins.clear(user,pid);
+        db.update("DELETE FROM mn_plugin_binding WHERE user_id=? AND release_id IN (SELECT id FROM mn_ext_release WHERE author_id=? AND plugin_key=? AND id<>?)",
                 user,listing.getKey(),m.id(),id);
         // The plugin author trying their own release does not count as another user installing it.
         if (user != listing.getKey()) {
@@ -123,6 +191,8 @@ public class ExtensionStore {
     public void uninstall(long user, long id) {
         var key=pluginOf(user,id);
         plugins.clear(user,PluginStore.extension(key.authorId,key.key));
+        accounts.clear(user,PluginStore.extension(key.authorId,key.key));
+        db.update("DELETE FROM mn_ext_v2_install WHERE user_id=? AND release_id=?",user,id);
         db.update("DELETE FROM mn_plugin_argument WHERE user_id=? AND plugin_id=?",user,PluginStore.extension(key.authorId,key.key));
         db.update("DELETE FROM mn_plugin_binding WHERE user_id=? AND release_id=?",user,id);
         if (db.update("DELETE FROM mn_ext_install WHERE user_id=? AND release_id=?",user,id)==0) throw missing();
@@ -178,6 +248,7 @@ public class ExtensionStore {
     public void enable(long user,long id,boolean enabled) {
         var key=pluginOf(user,id);
         if (db.update("UPDATE mn_ext_install SET revision=revision+1 WHERE user_id=? AND release_id=?",user,id)==0) throw missing();
+        accounts.clear(user,PluginStore.extension(key.authorId,key.key));
         db.update("INSERT INTO mn_plugin_binding(user_id,release_id,enabled) VALUES(?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)",user,id,enabled);
         plugins.clear(user,PluginStore.extension(key.authorId,key.key));
     }

@@ -1,5 +1,7 @@
 # 小窝插件作者指南
 
+站内插件 V2 支持网页和 Windows。参阅[插件包、服务登记与灰度发布指南](docs/Plugin-V2-Authoring.md)。
+
 普通用户可直接创建提示词和快捷工作流。开发者还可以上传 JavaScript 插件或接入 MCP 服务。
 
 ## 在 AI 助手中使用多篇笔记
@@ -66,7 +68,7 @@
 
 ## 部署与回归
 
-后端需 JDK 17、MySQL 和 Node.js 22.18+。JavaScript 执行需要后端进程能找到 node，也可用 XIAOWO_NODE 指定绝对路径。MCP 不需要启动本地 JS 解释器。后端启动默认依次执行 [扩展表](MyNote/sql/10_extensions.sql) 和 [组合与授权表](MyNote/sql/11_plugin_composition.sql)，均使用幂等建表语句。
+后端需 JDK 17、MySQL 和 Node.js 22.18+。JavaScript 执行需要后端进程能找到 node，也可用 XIAOWO_NODE 指定绝对路径。MCP 不需要启动本地 JS 解释器。后端启动默认依次执行 [扩展表](MyNote/sql/10_extensions.sql) 、[组合与授权表](MyNote/sql/11_plugin_composition.sql) 和 [V2 安装与写入表](MyNote/sql/14_plugin_platform.sql)，均使用幂等建表语句。
 
 已有库先备份并在副本完成演练。确认已有 10 的六张扩展表，运行 [只读预检](MyNote/sql/09_plugin_preflight.sql)，核对运行编号、市场候选和扩展版本，再执行 11。历史个人副本保留原入口。安装时若提示有相同旧副本，请核对作者后选择绑定或单独安装。回退使用升级前程序和成套备份，避免丢失升级后的新写入。已有库不要执行 01_schema.sql。若运行账号无建表权限，请先由部署者建表，再将 XIAOWO_EXT_MIGRATE 设为 never。
 

@@ -40,6 +40,16 @@ pub fn check_ids(db: &Connection, q: &Value) -> Result<()> {
             return Err("请确认本机笔记内容后发送".into());
         }
     }
+    if q["url"].as_str().is_some_and(|url| url.ends_with("/platform/save")) && !data["target"].is_null() {
+        let ready = db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM notes n WHERE server_id=? AND cloud=?
+            AND json_extract(fields,'$.deleted')=0 AND NOT EXISTS (SELECT 1 FROM outbox o WHERE o.uid=n.uid)
+            AND NOT EXISTS (SELECT 1 FROM conflicts c WHERE c.uid=n.uid))",
+            params![number(&data["target"])?,number(&data["baseRev"])?], |r|r.get::<_,bool>(0))?;
+        if !ready {
+            return Err("请先同步目标笔记并处理本地冲突，再重新预览（4091）".into());
+        }
+    }
     let ids = data
         .get("noteIds")
         .and_then(Value::as_array)
@@ -104,6 +114,9 @@ fn allowed(method: &str, path: &str) -> bool {
             | "market/#"
             | "extensions"
             | "extensions/connections"
+            | "folder/tree"
+            | "extensions/#/platform"
+            | "extensions/#/platform/targets"
             | "extensions/logs"
             | "extensions/#/comments"
             | "extensions/#/download",
@@ -134,6 +147,12 @@ fn allowed(method: &str, path: &str) -> bool {
             | "market/#/comments"
             | "extensions/connections"
             | "extensions/#/simulate"
+            | "extensions/inspect"
+            | "extensions/#/platform/connection"
+            | "extensions/#/platform/call"
+            | "extensions/#/platform/parse"
+            | "extensions/#/platform/save"
+            | "extensions/#/platform/pick"
             | "extensions/upload"
             | "extensions/discover"
             | "extensions/mcp"
@@ -210,7 +229,7 @@ pub fn request(api: &Cloud, q: &Value) -> Result<Value> {
         }));
     let data = &q["data"];
 
-    if matches!(path, "/file/upload" | "/extensions/upload") {
+    if matches!(path, "/file/upload" | "/extensions/upload" | "/extensions/inspect") {
         use reqwest::blocking::multipart::{Form, Part};
         let file = string(&data["bytes"])?;
         if file.len() > 24 * 1024 * 1024 {
@@ -266,6 +285,9 @@ pub fn request(api: &Cloud, q: &Value) -> Result<Value> {
 }
 #[test]
 fn route_and_account_boundary() -> Result<()> {
+    assert!(allowed("POST", "/extensions/3/platform/connection"));
+    assert!(!allowed("GET", "/extensions/3/platform/connection"));
+    assert!(!allowed("POST", "/extensions/3/platform/unknown"));
     assert!(allowed("POST", "/ai/notes"));
     assert!(!allowed("GET", "/ai/notes"));
     assert!(allowed("GET", "/extensions/5/comments"));

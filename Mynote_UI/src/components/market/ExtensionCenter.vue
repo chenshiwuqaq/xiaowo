@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import {disclosure} from '@/api/platform'
 import { extensionApi, type Release, type RunLog } from '@/api/extensions'
 import AppPagination from '@/components/common/AppPagination.vue'
 import ExtensionCard from './ExtensionCard.vue'
@@ -109,7 +110,7 @@ async function handleAction(action: CardAction, release: Release, current?: Rele
     return
   }
   const uninstall = action === 'uninstall'
-  const grants = manifest.permissions.map((p) => '• ' + permissionName(p)).join('\n')
+  const grants = manifest.platform?disclosure(manifest,current):manifest.permissions.map((p) => '• ' + permissionName(p)).join('\n')
   const message = uninstall
     ? '确认卸载此版本并删除它的独立存储？写作助手也将停止调用其工具。'
     : [
@@ -118,7 +119,7 @@ async function handleAction(action: CardAction, release: Release, current?: Rele
         manifest.endpoint,
         '请求权限',
         grants || '无额外权限',
-        '安装后工具会出现在所有笔记的助手中。请只授权给信任的插件。',
+        manifest.platform?'在已安装中打开。':'安装后工具会出现在笔记助手中。',
       ]
         .filter(Boolean)
         .join('\n')
@@ -130,8 +131,8 @@ async function handleAction(action: CardAction, release: Release, current?: Rele
       await extensionApi.uninstall(release.id)
       ElMessage.success('已卸载')
     } else {
-      await extensionApi.install(release.id, manifest.permissions)
-      ElMessage.success('已安装，请在笔记的「AI 助手 → 插件」中运行')
+      await extensionApi.install(release.id, manifest.permissions,manifest.platform?.digest)
+      ElMessage.success(manifest.platform?'请从已安装打开插件':'已安装，请在笔记的「AI 助手 → 插件」中运行')
     }
     await refresh()
   } catch (e) {

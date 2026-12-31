@@ -9,7 +9,6 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
-import java.sql.Statement;
 import java.util.*;
 
 @Repository
@@ -101,7 +100,7 @@ public class PluginStore {
     public long start(long user,String runtime) {
         var keys=new GeneratedKeyHolder();
         db.update(c->{
-            var p=c.prepareStatement("INSERT INTO mn_plugin_run(user_id,tool,status) VALUES(?,?,'running')",Statement.RETURN_GENERATED_KEYS);
+            var p=c.prepareStatement("INSERT INTO mn_plugin_run(user_id,tool,status) VALUES(?,?,'running')",new String[]{"id"});
             p.setLong(1,user); p.setString(2,runtime); return p;
         },keys);
         return Objects.requireNonNull(keys.getKey()).longValue();

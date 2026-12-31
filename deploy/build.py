@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 API = ROOT / 'MyNote'
 UI = ROOT / 'Mynote_UI'
 OUT = ROOT / 'out'
-PLUGIN_SQL = ('10_extensions.sql', '11_plugin_composition.sql')
+PLUGIN_SQL = ('10_extensions.sql', '11_plugin_composition.sql', '14_plugin_platform.sql')
 
 
 def run(cwd, exe, *args):

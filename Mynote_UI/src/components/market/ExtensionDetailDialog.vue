@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { exampleValue } from '@/api/flow'
+import {disclosure,pluginLink} from '@/api/platform'
+import {useRouter} from 'vue-router'
 import { impact } from '@/api/composition'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -20,19 +22,22 @@ const deletingId = ref<number | null>(null)
 const liked = ref(false)
 const likeCount = ref(0)
 
+const router=useRouter()
 const installing=ref(false)
 const mockArgs=ref('{}'), output=ref('')
 async function install(r:Release){
   if(installing.value)return
   installing.value=true
   try{
-    const msg=[r.manifest.name+' · v'+r.manifest.version,r.authorName,r.manifest.endpoint,
-      r.manifest.permissions.join('、')||'无额外权限',r.manifest.runtime==='mcp'?'请在服务连接中绑定你自己的 MCP 地址。':'',
+    const prior=(await extensionApi.list()).find(x=>x.installed&&x.pluginId===r.pluginId)
+    const msg=[prior?'当前版本 '+prior.manifest.version:'',r.manifest.name+' · v'+r.manifest.version,r.authorName,r.manifest.endpoint,
+      disclosure(r.manifest,prior)||'无额外权限',r.manifest.runtime==='mcp'?'请在服务连接中绑定你自己的 MCP 地址。':'',
       await impact(r.pluginId)].filter(Boolean).join('\n')
     if(!await ElMessageBox.confirm(msg,'核对版本与权限',{confirmButtonText:'授权并安装',cancelButtonText:'取消',customClass:'plugin-preview'}).then(()=>true,()=>false))return
-    await extensionApi.install(r.id,r.manifest.permissions)
+    await extensionApi.install(r.id,r.manifest.permissions,r.manifest.platform?.digest)
     ElMessage.success(r.manifest.runtime==='mcp'?'已安装，请绑定个人连接':'已安装')
     emit('changed');emit('close')
+    if(r.manifest.platform?.entries.some(e=>e.surface==='library'))void router.push(pluginLink(r.id))
   }catch(e){ElMessage.error((e as Error).message)}finally{installing.value=false}
 }
 async function simulate(r:Release,tool:string){
@@ -147,7 +152,7 @@ async function removeComment(comment: ExtensionComment) {
         <div class="head__title">
           <h2>{{ release.manifest.name }}</h2>
           <div class="chips">
-            <span class="chip chip--brand">{{ release.manifest.runtime === 'mcp' ? 'MCP' : 'JavaScript' }}</span>
+            <span class="chip chip--brand">{{ release.manifest.platform ? '站内插件 V2' : release.manifest.runtime === 'mcp' ? 'MCP' : 'JavaScript' }}</span>
             <span class="chip">{{ release.manifest.id }}</span>
             <span class="chip">v{{ release.manifest.version }}</span>
           </div>
@@ -162,7 +167,8 @@ async function removeComment(comment: ExtensionComment) {
       </header>
 
       <section class="comments">
-        <p>{{release.authorName}} · {{release.manifest.permissions.join('、')||'仅处理输入'}} · {{release.manifest.runtime==='mcp'?'使用个人连接，确认后联网':'受限执行器'}}</p>
+        <p v-if="release.manifest.platform" style="white-space:pre-line">{{disclosure(release.manifest)}}</p>
+        <p v-else>{{release.authorName}} · {{release.manifest.permissions.join('、')||'仅处理输入'}} · {{release.manifest.runtime==='mcp'?'使用个人连接，确认后联网':'受限执行器'}}</p>
         <p class="muted">在「已安装」中选择版本并重新授权。依赖与输入输出如下。</p>
         <details v-for="t in release.manifest.tools" :key="t.name"><summary>{{t.name}} · {{t.description}}</summary>
           <p>开放字段 · {{t.outputs?.filter(f=>f.open).map(f=>f.label).join('、')||'无'}}</p>

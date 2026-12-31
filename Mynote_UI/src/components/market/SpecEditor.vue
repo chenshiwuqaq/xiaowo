@@ -196,6 +196,7 @@ function setSource(f:Field,source:string){
         <AppSelect required :model-value="target(s)?.runtime" aria-label="已授权工具"
           :placeholder="s.target ? s.target.name+' · 请检查安装、授权或版本' : '选择已授权工具'"
           :options="toolOptions" @update:model-value="bindTool(s,i,String($event))" />
+        <p v-if="target(s)?.kind==='picker'" class="muted">运行时选择文字。仅限本次整理，不支持模型、其他插件或开放输出。</p>
         <p v-if="target(s)?.outbound" class="muted">外发工具放在最后，核对目标和内容后才会发送。</p>
       </template>
       <label v-for="f in s.op==='call'?target(s)?.inputs:[{key:'text',label:'输入',type:'text',required:true}]" :key="f.key" class="row">

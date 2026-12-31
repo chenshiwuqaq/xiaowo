@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 2,
+  "minHostApi": 2,
+  "id": "csv-import",
+  "name": "CSV 导入",
+  "description": "预览 UTF-8 CSV，保留原始行。",
+  "version": "2.0.0",
+  "entries": [
+    {
+      "surface": "library",
+      "page": "files",
+      "context": "none"
+    },
+    {
+      "surface": "toolbar",
+      "page": "files",
+      "context": "note"
+    },
+    {
+      "surface": "selection",
+      "page": "files",
+      "context": "selection"
+    },
+    {
+      "surface": "workflow",
+      "context": "none",
+      "page": "files"
+    }
+  ],
+  "pages": {
+    "files": "pages/files.json"
+  },
+  "permissions": [
+    "notes.create",
+    "notes.append",
+    "files.select",
+    "workflow.select"
+  ],
+  "actions": [
+    {
+      "id": "save",
+      "type": "notes.previewCreate",
+      "from": "files"
+    },
+    {
+      "id": "append",
+      "type": "notes.previewAppend",
+      "from": "files"
+    }
+  ]
+}

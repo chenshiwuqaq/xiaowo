@@ -97,7 +97,7 @@ public class Composition {
                 for (var item:data.path(data.has("items")?"items":"cards"))
                     if (item.path("title").isTextual()) list.add(item.get("title"));
                 v=list;
-            } else if (t.kind().equals("js")||t.kind().equals("mcp")) v=result.fields().get(f.key());
+            } else if (Set.of("js","mcp","v2").contains(t.kind())) v=result.fields().get(f.key());
             else if ("text".equals(f.source())) v=data.get("text");
             else v=values.get(f.source());
             f.validate(v);
@@ -134,7 +134,7 @@ public class Composition {
         }
         AiToolResult invoke(Entry e,AiToolRequest request) {
             return switch(e.info().kind()) {
-                case "js","mcp" -> extensions.run(e.info().runtime(),ctx,request,false);
+                case "js","mcp","v2" -> extensions.run(e.info().runtime(),ctx,request,false);
                 case "builtin" -> builtins.get(e.info().runtime()).run(ctx,request);
                 case "legacy" -> Workflow.parse(e.local().getSystemPrompt()).execute(ctx,request,builtins,json,sender,Boolean.TRUE.equals(e.local().getInsertable()));
                 case "prompt" -> model(e.local().getSystemPrompt(),prompt(e,values),Boolean.TRUE.equals(e.local().getInsertable()));
@@ -217,7 +217,11 @@ public class Composition {
                     if (args.keySet().stream().anyMatch(k->t.inputs().stream().noneMatch(f->f.key().equals(k))))
                         throw new BizException("存在未声明的工具参数");
                     AiToolResult result;
-                    if (t.kind().equals("prompt")) {
+                    if (t.kind().equals("picker")) {
+                        String ticket=in.params.path("picks").path(s.stepId()).asText();
+                        String picked=catalog.platform.selected(ticket,t.runtime(),root.info().target().pluginId(),s.stepId(),false);
+                        result=AiToolResult.text(picked,"",true);
+                    } else if (t.kind().equals("prompt")) {
                         if (!child.spec().variables().isEmpty()) throw new BizException("请使用只处理绑定输入的提示词");
                         var bound=new HashMap<String,JsonNode>();
                         args.forEach((k,v)->bound.put("input."+k,json.valueToTree(v)));
@@ -255,6 +259,11 @@ public class Composition {
                 if (s.stepId().equals(until)) break;
             }
             remaining();
+            for (var s:root.spec().steps()) if (s.target()!=null) {
+                var t=in.index.require(s.target()).info();
+                if (t.kind().equals("picker")) catalog.platform.selected(in.params.path("picks").path(s.stepId()).asText(),
+                        t.runtime(),root.info().target().pluginId(),s.stepId(),true);
+            }
             return AiToolResult.of("text",Map.of("text",text,"insertable",Boolean.TRUE.equals(root.local().getInsertable()),
                     "action",action,"previews",previews));
         }

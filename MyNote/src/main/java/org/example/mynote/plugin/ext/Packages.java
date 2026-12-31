@@ -22,21 +22,40 @@ public class Packages {
     private final RemoteTools remote;
     private final JsRunner js;
 
-    public void upload(long user, MultipartFile file) {
+    @org.springframework.beans.factory.annotation.Autowired
+    private ServiceRegistry services;
+
+    public Manifest inspect(long user,MultipartFile file) { return parse(user,file,false); }
+    public void upload(long user, MultipartFile file) {parse(user,file,true);}
+    private Manifest parse(long user, MultipartFile file,boolean save) {
         if (file.isEmpty() || file.getSize()>LIMIT) throw new BizException("请上传 512 KiB 以内的插件 ZIP");
         Map<String,String> files = new HashMap<>();
         try (var zip = new ZipInputStream(file.getInputStream())) {
             int remaining = LIMIT;
             for (ZipEntry entry; (entry=zip.getNextEntry())!=null;) {
                 String name = entry.getName();
-                if (!Set.of("manifest.json","index.js").contains(name) || files.containsKey(name))
-                    throw new BizException("压缩包根目录只能有 manifest.json 和可选的 index.js，不能重复");
+                if (entry.isDirectory() && Set.of("pages/","tools/").contains(name)) {
+                    if (zip.read()!=-1) throw new BizException("目录条目不能包含数据");
+                    continue;
+                }
+                if (files.size()>=66 || !Set.of("manifest.json","index.js").contains(name) &&
+                        !name.matches("(pages|tools)/[a-zA-Z0-9_-]{1,64}[.]json") || files.containsKey(name))
+                    throw new BizException("压缩包仅支持清单、index.js 和 pages、tools 下的 JSON，不能重复");
                 byte[] bytes = zip.readNBytes(remaining+1);
                 remaining -= bytes.length;
                 if (remaining<0) throw new BizException("解压后文件不能超过 512 KiB");
                 files.put(name,StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(bytes)).toString());
             }
             if (!files.containsKey("manifest.json")) throw new BizException("未找到 manifest.json");
+            JsonNode raw=json.readTree(files.get("manifest.json"));
+            if (raw!=null && raw.has("schemaVersion")) {
+                store.requirePilot(user);
+                var m=new V2Package(json,files,services).compile();
+                if (files.containsKey("index.js")) js.validate(files.get("index.js"));
+                if (save) store.create(user,m,store.encode(files));
+                return m;
+            }
+            if (!save || files.keySet().stream().anyMatch(k->k.contains("/"))) throw new BizException("请选择 V2 插件包");
             var m = json.readerFor(Manifest.class).with(JsonParser.Feature.STRICT_DUPLICATE_DETECTION)
                     .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS,DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
                     .<Manifest>readValue(files.get("manifest.json"));
@@ -51,6 +70,7 @@ public class Packages {
                 js.validate(source);
                 store.create(user,m,source);
             }
+            return m;
         } catch (IOException | IllegalArgumentException ex) {
             throw new BizException("ZIP 或 UTF-8 清单格式有误，请检查字段与编码");
         }
@@ -87,6 +107,16 @@ public class Packages {
         var item = store.download(user,id);
         var bytes = new ByteArrayOutputStream();
         try (var zip = new ZipOutputStream(bytes)) {
+            if (item.manifest().v2()) {
+                var files=json.readTree(item.source());
+                for (var it=files.fields();it.hasNext();) {
+                    var e=it.next();
+                    zip.putNextEntry(new ZipEntry(e.getKey()));
+                    zip.write(e.getValue().asText().getBytes(StandardCharsets.UTF_8));
+                }
+                zip.finish();
+                return bytes.toByteArray();
+            }
             zip.putNextEntry(new ZipEntry("manifest.json"));
             zip.write(json.writeValueAsBytes(item.manifest().portable()));
             if (item.source()!=null) {

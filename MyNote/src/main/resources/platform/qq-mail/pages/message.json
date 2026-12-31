@@ -1,0 +1,7 @@
+{
+  "type": "detail",
+  "title": "邮件正文",
+  "tool": "get",
+  "argument": "uid",
+  "body": "body"
+}

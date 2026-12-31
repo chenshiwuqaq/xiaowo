@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import PluginPage from './PluginPage.vue'
+import {platform,pluginLink} from '@/api/platform'
+import {useRoute,useRouter} from 'vue-router'
+import {watch} from 'vue'
 import AppSelect from '@/components/common/AppSelect.vue'
 import { ref,onMounted,computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -30,12 +34,30 @@ const grants=ref<Grant[]>([]), tools=ref<Tool[]>([]), busy=ref(false)
 const name=ref(''),endpoint=ref(''),query=ref('')
 const detail=ref<number|null>(null), ext=ref<Release|null>(null), fork=ref<AiToolDetail|null>(null)
 const installed=computed(()=>groupReleases(releases.value.filter(r=>r.published||r.installed||r.mine),{},{installedOnly:true}))
+const route=useRoute(),router=useRouter()
+const labels=ref<Record<number,string>>({})
+const pages=(r:Release)=>r.manifest.platform?.entries.filter(e=>e.surface==='library').map(e=>e.page)??[]
+const current=computed(()=>releases.value.find(r=>r.installed&&r.enabled&&r.id===Number(route.query.plugin)&&pages(r).length))
+async function updateLabels(){
+  for(const r of releases.value.filter(r=>r.installed&&r.enabled&&pages(r).length)){
+    const plan=r.manifest.platform!
+    try{
+      const status=await platform.status(r.id)
+      const page=plan.pages[pages(r)[0]!]!
+      const binding=plan.tools.find(t=>t.id===page.tool)?.connection
+      const needs=binding&&!status.connections[binding]?.current
+      labels.value[r.id]=needs?(status.connections[binding!]?.accounts.length?'重新连接':'连接账号'):'打开'
+    }catch{labels.value[r.id]='重试'}
+  }
+}
+watch(()=>route.query.plugin,id=>{if(!id)void updateLabels()})
+function close(){void router.replace({path:'/market',query:{panel:'installed'}})}
 const matches=(s:string)=>s.toLowerCase().includes(query.value.trim().toLowerCase())
 async function refresh(){
   try{
     const [rs,cs,ts,gs,ls,bs]=await Promise.all([extensionApi.list(),extensionApi.connections(),host.catalog(),host.grants(),aiToolApi.mine(),host.bindings()])
     bindings.value=Object.fromEntries(bs.map(b=>[b.runtime,b]))
-    releases.value=rs;connections.value=cs;tools.value=ts;grants.value=gs;mine.value=ls
+    releases.value=rs;if(!route.query.plugin)void updateLabels();connections.value=cs;tools.value=ts;grants.value=gs;mine.value=ls
   }catch(e){ElMessage.error((e as Error).message)}
 }
 onMounted(refresh)
@@ -103,6 +125,7 @@ async function connect(){
       <button v-if="r.connectionId" class="btn btn--sm" @click="reconnect(r)">重新连接</button>
     </article>
   </template>
+  <PluginPage v-else-if="current" :key="current.id" :release="current" :pages="pages(current)" :manage="route.query.manage==='1'" @close="close"/>
   <template v-else>
     <div class="line"><h2 class="grow">已安装</h2><input v-model="query" class="field" placeholder="搜索已安装插件"></div>
     <p class="muted">在「个人设置 → 笔记类型」为笔记类型勾选提示词和快捷工作流。更新时会再次核对权限。</p>
@@ -115,12 +138,18 @@ async function connect(){
     </article>
     <article v-for="g in installed.filter(g=>matches(g.current!.manifest.name))" :key="g.key" class="card line">
       <div class="grow"><strong>{{g.current!.manifest.name}}</strong><p class="muted">{{g.current!.authorName}} · v{{g.current!.manifest.version}} · {{g.current!.enabled?'已启用':'已停用'}}</p></div>
+      <RouterLink v-if="g.current!.enabled&&pages(g.current!).length" class="btn btn--primary" :to="pluginLink(g.current!.id)">{{labels[g.current!.id]||'打开'}}</RouterLink>
+      <RouterLink v-else-if="g.current!.enabled" class="btn btn--primary" :to="{path:'/notes',query:{extension:g.current!.id}}">在笔记中打开</RouterLink>
+      <button v-else class="btn btn--primary" @click="change(g.current!)">启用</button>
+      <details class="management"><summary>管理</summary><div class="line">
+      <RouterLink v-if="g.current!.enabled&&pages(g.current!).length" class="btn btn--sm" :to="pluginLink(g.current!.id,true)">账号与权限</RouterLink>
       <AppSelect :model-value="g.current!.id" aria-label="查看其他版本"
         :options="g.versions.map(r => ({ value: r.id, label: 'v' + r.manifest.version }))"
         @update:model-value="viewVersion(g.versions, $event)" />
       <button class="btn btn--sm" @click="ext=g.release">{{g.release.id!==g.current!.id?'查看更新':'详情'}}</button>
       <button class="btn btn--sm" @click="change(g.current!)">{{g.current!.enabled?'停用':'启用'}}</button>
       <button class="btn btn--sm" @click="change(g.current!,true)">卸载</button>
+      </div></details>
       <details v-for="t in tools.filter(t=>t.target.pluginId===g.current!.pluginId&&t.inputs.length&&t.enabled&&t.connected)" :key="t.runtime" style="width:100%">
         <summary>绑定工具输入 · {{t.target.toolKey}}</summary>
         <div class="block">
@@ -149,7 +178,7 @@ async function connect(){
 </section>
 </template>
 <style scoped>
-.connection-select{flex:1 1 230px}
+.management[open]{width:100%}.management summary{padding-inline:8px}.connection-select{flex:1 1 230px}
 .library,.block{display:grid;gap:14px;grid-template-columns:minmax(0,1fr);font-size:13px}
 h2{font-size:16px}.line{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
 .card{padding:var(--sp-4)}.grow{flex:1 1 210px;min-width:0;overflow-wrap:anywhere}.field{width:auto;max-width:100%}

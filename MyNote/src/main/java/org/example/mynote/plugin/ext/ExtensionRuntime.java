@@ -24,7 +24,9 @@ public class ExtensionRuntime {
     public List<AiToolVO> list(long user) {
         List<AiToolVO> tools = new ArrayList<>();
         store.active(user).forEach((key,m) -> {
+            if (m.v2() && !store.available(user,m)) return;
             for (var t : m.tools()) {
+                if (!m.workflow(t.name())) continue;
                 var vo = new AiToolVO();
                 vo.setId("ext:" + key + ":" + t.name());
                 vo.setName(m.name()+" · "+t.name());
@@ -33,7 +35,7 @@ public class ExtensionRuntime {
                 vo.setDescription(t.description());
                 vo.setInputSchema(t.inputSchema());
                 vo.setOutbound(m.allows("network"));
-                vo.setAgentCallable(!m.allows("storage") || m.allows("network"));
+                vo.setAgentCallable(!m.v2() && (!m.allows("storage") || m.allows("network")));
                 vo.setRequiresModel(false);
                 vo.setInsertable(true);
                 tools.add(vo);
@@ -63,6 +65,13 @@ public class ExtensionRuntime {
                                  AiToolContext ctx, AiToolRequest req, boolean agent) {
         var m = item.manifest();
         if (agent && (m.allows("network") || m.allows("storage"))) throw new BizException("此操作需要手动运行");
+        if (m.v2()) {
+            store.check(ctx.userId(),m);
+            if (agent || !m.workflow(tool.name())) throw ExtensionStore.missing();
+            var data=PlatformController.local(item,tool,json.valueToTree(req.getParams().getOrDefault("args",Map.of())),js,json);
+            var text=data.path("text").asText();
+            return AiToolResult.text(text,"",true).fields(tool.extract(data,text));
+        }
         var note = ctx.requireNote(req.getNoteId());
         JsonNode args = json.valueToTree(req.getParams().getOrDefault("args", Map.of()));
         Arguments.validate(tool.inputSchema(),args);

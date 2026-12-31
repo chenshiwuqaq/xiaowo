@@ -1,0 +1,11 @@
+{
+  "type": "list",
+  "title": "收件箱",
+  "tool": "list",
+  "items": "messages",
+  "key": "uid",
+  "label": "subject",
+  "subtitle": "from",
+  "detail": "message",
+  "pageSize": 20
+}

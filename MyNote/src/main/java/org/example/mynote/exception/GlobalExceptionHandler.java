@@ -37,8 +37,9 @@ public class GlobalExceptionHandler {
      * @return 失败响应
      */
     @ExceptionHandler(BizException.class)
-    public Result<Void> handleBiz(BizException e) {
-        log.info("业务异常 code={} message={}", e.getCode(), e.getMessage());
+    public Result<Void> handleBiz(BizException e,HttpServletRequest request) {
+        if (!request.getRequestURI().startsWith("/api/extensions/") && !request.getRequestURI().startsWith("/api/auth/plugin-"))
+            log.info("业务异常 code={} message={}", e.getCode(), e.getMessage());
         return Result.fail(e.getCode(), e.getMessage());
     }
 
@@ -115,7 +116,9 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(Exception.class)
     public Result<Void> handleOther(Exception e, HttpServletRequest request) {
-        log.error("接口异常 uri={}", request.getRequestURI(), e);
+        if (request.getRequestURI().startsWith("/api/extensions/") || request.getRequestURI().startsWith("/api/auth/plugin-"))
+            log.error("插件接口异常 {}",e.getClass().getSimpleName());
+        else log.error("接口异常 uri={}", request.getRequestURI(), e);
         return Result.fail(ResultCode.SYSTEM_ERROR);
     }
 }

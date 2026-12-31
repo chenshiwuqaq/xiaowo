@@ -53,7 +53,7 @@ function date(value: string) {
   <article class="card extension">
     <header>
       <div class="line">
-        <span class="chip chip--brand">{{ release.manifest.runtime === 'mcp' ? 'MCP' : 'JavaScript' }}</span>
+        <span class="chip chip--brand">{{ release.manifest.platform ? '站内插件 V2' : release.manifest.runtime === 'mcp' ? 'MCP' : 'JavaScript' }}</span>
         <span v-if="mode === 'mine'" class="chip">{{ release.published ? '已公开' : '未公开' }}</span>
         <small v-if="current" class="muted">已安装 v{{ current.manifest.version }}</small>
       </div>
@@ -102,7 +102,8 @@ function date(value: string) {
         >
           {{ installLabel }}
         </button>
-        <RouterLink v-if="release.installed" class="btn btn--sm" :to="{ path: '/notes', query: { extension: release.id } }">
+        <RouterLink v-if="release.installed&&release.manifest.platform" class="btn btn--sm" :to="{path:'/market',query:{panel:'installed',plugin:release.id}}">已安装</RouterLink>
+        <RouterLink v-else-if="release.installed" class="btn btn--sm" :to="{ path: '/notes', query: { extension: release.id } }">
           在笔记中试用
         </RouterLink>
         <button v-if="mode === 'mine'" type="button" class="btn btn--sm" :disabled="busy" @click="emit('action', 'publish', release)">

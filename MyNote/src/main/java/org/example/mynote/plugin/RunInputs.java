@@ -128,6 +128,17 @@ final class RunInputs {
             if (!child.callable()) throw new BizException("此工具需要额外上下文，请使用仅接收绑定参数的插件");
             if (child.outbound() && step!=e.spec().steps().get(e.spec().steps().size()-1))
                 throw new BizException("外发操作只能作为最后一步");
+            if ("picker".equals(child.kind())) {
+                if (!root || !t.outputs().isEmpty() || e.spec().steps().stream().anyMatch(s->s.op().equals("ai") ||
+                        s.target()!=null && !index.require(s.target()).info().kind().equals("picker")))
+                    throw new BizException("外部文字只允许在本次工作流中整理，不能发送给模型、其他插件或开放为变量");
+                var pick=params.path("picks").path(step.stepId());
+                if (!pick.isTextual()) throw new Pause(Map.of("action","pick","runtime",child.runtime(),
+                        "consumer",t.target().pluginId(),"step",step.stepId(),"expected",revision,
+                        "message","选择文字供「"+t.target().name()+"」本次整理"));
+                catalog.platform.selected(pick.asText(),child.runtime(),t.target().pluginId(),step.stepId(),false);
+                stamps.add(pick.asText());
+            }
             stamps.add(child.revision());
             model|=child.model();
             selection|=child.access().contains("选区或正文");

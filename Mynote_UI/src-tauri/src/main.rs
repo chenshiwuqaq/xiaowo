@@ -166,6 +166,12 @@ impl Workspace {
                 self.account = 0;
                 self.generation.clear();
             }
+            "savedNote" => {
+                let server = https::number(&q["serverId"])?;
+                let local = db.query_row("SELECT id FROM notes WHERE server_id=? AND json_extract(fields,'$.deleted')=0", [server], |r| r.get::<_, i64>(0))
+                    .optional()?.ok_or("笔记尚未同步，请稍后再试")?;
+                return Ok(json!(local));
+            }
             "status" => {
                 return if let Some(api) = &self.cloud {
                     cloud::status(db, api)

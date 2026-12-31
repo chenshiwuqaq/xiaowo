@@ -64,12 +64,17 @@ public class ExtensionController {
     }
     public record Endpoint(String endpoint) {}
     public record Publication(boolean published) {}
-    public record Grants(Set<String> permissions) {}
+    public record Grants(Set<String> permissions,String digest) {}
     public record Content(String content) {}
 
     @GetMapping
     public Result<List<ExtensionStore.Listing>> catalog() {
         return Result.ok(store.catalog(UserContext.require()));
+    }
+
+    @PostMapping("/inspect")
+    public Result<Manifest> inspect(@RequestParam("file") MultipartFile file) {
+        return Result.ok(packages.inspect(UserContext.require(),file));
     }
 
     @PostMapping("/upload")
@@ -104,7 +109,7 @@ public class ExtensionController {
 
     @PutMapping("/{id}/install")
     public Result<Void> install(@PathVariable long id, @RequestBody Grants request) {
-        store.install(UserContext.require(),id,request.permissions());
+        store.install(UserContext.require(),id,request.permissions(),request.digest());
         return Result.ok();
     }
 

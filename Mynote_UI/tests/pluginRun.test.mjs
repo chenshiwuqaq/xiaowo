@@ -21,7 +21,7 @@ const ok=text=>({renderType:'text',data:{text}})
 const preview={renderType:'preview',data:{previous:'整理结果',text:'参数',confirmation:'approve',destination:'模拟服务'}}
 const refresh={renderType:'required',data:{action:'refresh',runtime:'user:a',name:'摘录分析',expected:'v1'}}
 const inspect={renderType:'inspect',data:{sources:[],text:'选区内容',system:'要求',scope:'same',expected:'v1',access:'选区'}}
-async function scenario(responses,choices,{tool={},until,valid=()=>true,sources,contextField}={}){
+async function scenario(responses,choices,{tool={},until,valid=()=>true,sources,contextField,choose}={}){
   const requests=[],kept=[],dialogs=[]
   ElMessageBox.confirm=async(message,title)=>{
     dialogs.push([message,title])
@@ -35,7 +35,7 @@ async function scenario(responses,choices,{tool={},until,valid=()=>true,sources,
   }
   host.grant=async()=>assert.fail('unexpected grant')
   const result=await runPlugin({id:'user:b',name:'复习问题',...tool},sources?undefined:1,sources?undefined:'观察',
-    undefined,undefined,until,valid,{},r=>kept.push(r),sources,contextField)
+    undefined,undefined,until,valid,{},r=>kept.push(r),sources,contextField,choose)
   return {requests,kept,dialogs,result}
 }
 test('预览、刷新来源、运行和外发确认使用同一批勾选笔记',async()=>{
@@ -61,6 +61,14 @@ test('本机稿按篇保留首尾，改写不允许截断，扩展仅指定目�
     assert.deepEqual(r.sources,[{title:'本机',content}])
     assert.deepEqual(r.params.args,{})
   }
+})
+test('工作流暂停时只传一次性选择编号，取消后停止',async()=>{
+  const pick={renderType:'required',data:{action:'pick',runtime:'pick:1:files',step:'s1',expected:'v1'}}
+  const result=await scenario([pick,inspect,ok('整理')],[true],{choose:async()=> 'ticket'})
+  assert.deepEqual(result.requests[2].params.picks,{s1:'ticket'})
+  assert.equal(result.requests[1].params.expected,'v1')
+  const canceled=await scenario([pick],[],{choose:async()=> undefined})
+  assert.equal(canceled.requests.length,1)
 })
 test('取消刷新不会执行来源或下游',async()=>{
   const {requests,result}=await scenario([refresh],[false])

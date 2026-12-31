@@ -28,7 +28,8 @@ export interface ExtensionTool {
 export interface ExtensionManifest {
   id: string
   version: string
-  runtime: 'js' | 'mcp'
+  runtime: 'js' | 'mcp' | 'v2'
+  platform?: import('./platform').Platform
   name: string
   description: string
   permissions: string[]
@@ -93,7 +94,7 @@ export const extensionApi = {
   discover: (endpoint: string) => post<ExtensionTool[]>('/extensions/discover', { endpoint }, { timeout: 60000 }),
   register: (manifest: ExtensionManifest) => post('/extensions/mcp', manifest, { timeout: 60000 }),
   publish: (id: number, published: boolean) => put(`/extensions/${id}/publish`, { published }),
-  install: (id: number, permissions: string[]) => put(`/extensions/${id}/install`, { permissions }),
+  install: (id: number, permissions: string[],digest?:string) => put(`/extensions/${id}/install`, { permissions,digest }),
   uninstall: (id: number) => del(`/extensions/${id}/install`),
   like: (id: number) => post<ExtensionLikeState>(`/extensions/${id}/like`),
   comments: (id: number) => get<ExtensionComment[]>(`/extensions/${id}/comments`),

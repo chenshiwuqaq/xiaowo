@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import PlatformDraft from './PlatformDraft.vue'
+import {disclosure} from '@/api/platform'
 import { impact } from '@/api/composition'
 import { aiToolApi, marketApi } from '@/api'
 import type { AiToolDetail, MarketPlugin } from '@/api/types'
@@ -82,7 +84,7 @@ async function refresh() {
 }
 
 function countFor(kindId: PluginKind) {
-  if (kindId === 'js' || kindId === 'mcp') {
+  if (kindId === 'v2' || kindId === 'js' || kindId === 'mcp') {
     return groupReleases(releases.value, {}, { mineOnly: true, runtime: kindId }).length
   }
   const localTools = tools.value.filter((tool) => kindOfAiPlugin(tool.systemPrompt) === kindId)
@@ -113,7 +115,7 @@ function switchKind(next: 'prompt' | 'xw') {
 const extensionGroups = computed(() =>
   groupReleases(releases.value, chosen.value, {
     mineOnly: true,
-    runtime: kind.value === 'mcp' ? 'mcp' : 'js',
+    runtime: kind.value==='v2'?'v2':kind.value === 'mcp' ? 'mcp' : 'js',
     query: query.value,
   }),
 )
@@ -172,7 +174,7 @@ async function handleExtensionAction(action: ExtensionAction, release: Release, 
   }
   if (action === 'install' || action === 'uninstall') {
     const uninstall = action === 'uninstall'
-    const permissions = manifest.permissions.map((p) => '• ' + permissionName(p)).join('\n')
+    const permissions = manifest.platform?disclosure(manifest,current):manifest.permissions.map((p) => '• ' + permissionName(p)).join('\n')
     const message = uninstall
       ? '确认卸载此版本并删除它的独立存储？写作助手也将停止调用其工具。'
       : [
@@ -181,7 +183,7 @@ async function handleExtensionAction(action: ExtensionAction, release: Release, 
           manifest.endpoint,
           '请求权限',
           permissions || '无额外权限',
-          '安装后工具会出现在所有笔记的助手中。请只授权给信任的插件。',
+          manifest.platform?'在已安装中打开。':'安装后工具会出现在笔记助手中。',
         ]
           .filter(Boolean)
           .join('\n')
@@ -197,8 +199,8 @@ async function handleExtensionAction(action: ExtensionAction, release: Release, 
         await extensionApi.uninstall(release.id)
         ElMessage.success('已卸载')
       } else {
-        await extensionApi.install(release.id, manifest.permissions)
-        ElMessage.success('已安装，请在笔记的「AI 助手 → 插件」中运行')
+        await extensionApi.install(release.id, manifest.permissions,manifest.platform?.digest)
+        ElMessage.success(manifest.platform?'请从已安装打开插件':'已安装，请在笔记的「AI 助手 → 插件」中运行')
       }
       await refresh()
     } catch (error) {
@@ -316,9 +318,10 @@ onMounted(() => {
     </template>
 
     <template v-else>
-      <ExtensionDraft :runtime="draftRuntime" @saved="refresh" />
+      <PlatformDraft v-if="kind==='v2'" @saved="refresh"/>
+      <ExtensionDraft v-else :runtime="draftRuntime" @saved="refresh" />
       <div class="list-head">
-        <h3>我的{{ kind === 'mcp' ? ' MCP 工具' : ' JavaScript 插件' }}</h3>
+        <h3>我的{{info.label}}</h3>
         <span class="muted tiny">{{ extensionGroups.length }} 个</span>
       </div>
       <template v-if="extensionGroups.length">

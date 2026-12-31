@@ -3,8 +3,9 @@ import { aiToolApi } from '@/api'
 import { host, noteLabels, types, type Field, type Grant } from '@/api/composition'
 import type { AiTool, AiToolRunResult, NoteSource } from '@/api/types'
 
+export type PickRequest={runtime:string;consumer:string;step:string;message:string}
 interface Request {
-  action:'refresh'|'grant'|'inputs'; message:string; runtime:string; name:string
+  action:'refresh'|'grant'|'inputs'|'pick'; consumer:string; step:string; message:string; runtime:string; name:string
   scopeKey:string; inputs:Field[]; expected:string; grant:Grant
 }
 interface Inspection {expected:string; scope:string; system:string; text:string; sources:string[]; access:string}
@@ -40,9 +41,11 @@ async function collect(fields:Field[],name:string,values:Record<string,unknown>)
 }
 export async function runPlugin(tool:AiTool,noteId:number|undefined,selection:string|undefined,args:Record<string,unknown>|undefined,
   ticket:string|undefined,until:string|undefined,valid:()=>boolean,remember:Record<string,unknown>,
-  keep:(result:AiToolRunResult)=>void, sources?:NoteSource[], contextField?:string) {
+  keep:(result:AiToolRunResult)=>void, sources?:NoteSource[], contextField?:string,
+  choose?:(pick:PickRequest,valid:()=>boolean)=>Promise<string|undefined>) {
   const scopes:Record<string,Record<string,unknown>>={}
   const refreshed=new Set<string>()
+  const picks:Record<string,string>=Object.create(null)
   let fields=tool.spec?.inputs??[]
   if(until && tool.spec){
     const steps=tool.spec.steps
@@ -54,7 +57,7 @@ export async function runPlugin(tool:AiTool,noteId:number|undefined,selection:st
   async function execute(id:string,parameters:Record<string,unknown>,root:boolean):Promise<AiToolRunResult|undefined>{
     const inspect=id.startsWith('user:')
     for(let i=0;i<80&&valid();i++){
-      const params:Record<string,unknown>={args:parameters,expected,scopes,until:root?until:undefined,ticket:root?ticket:undefined}
+      const params:Record<string,unknown>={args:parameters,expected,scopes,picks,until:root?until:undefined,ticket:root?ticket:undefined}
       if(root && sources && contextField) params.contextField=contextField
       const payload={id,noteId,selection,params,sources}
       let result=await aiToolApi.run({...payload,params:{...params,inspect}})
@@ -62,7 +65,11 @@ export async function runPlugin(tool:AiTool,noteId:number|undefined,selection:st
       if(result.renderType==='required'){
         const r=result.data as Request
         expected=r.expected
-        if(r.action==='grant'){
+        if(r.action==='pick'){
+          const chosen=await choose?.(r,valid)
+          if(!chosen||!valid())return
+          picks[r.step]=chosen
+        } else if(r.action==='grant'){
           if(!await confirm(r.message,'允许读取此字段？','允许引用')||!valid())return
           await host.grant(r.grant,true)
         } else if(r.action==='inputs'){

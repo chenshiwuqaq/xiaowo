@@ -1,3 +1,4 @@
+import {invoke} from '@tauri-apps/api/core'
 import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import '../src/styles/tokens.css'
@@ -42,6 +43,7 @@ document.addEventListener(
   true,
 )
 createApp(Workspace)
+  .provide('plugin-launch',(nonce:string)=>invoke('workspace',{op:'web',session:'',q:{page:'plugin',nonce}}))
   .provide('deviceThemeStorage', false)
   .use(createPinia())
   .use(router)

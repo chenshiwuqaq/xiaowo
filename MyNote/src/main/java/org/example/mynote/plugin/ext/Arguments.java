@@ -46,6 +46,12 @@ public final class Arguments {
         validate(schema, args, "args");
     }
 
+    static void result(JsonNode schema,JsonNode value) {
+        if (value==null || value.toString().length()>1048576) throw new BizException("返回值为空或过大");
+        try { validate(schema,value,"result"); }
+        catch (BizException e) { throw new BizException("服务返回与工具契约不符"); }
+    }
+
     private static void validate(JsonNode s, JsonNode v, String path) {
         boolean valid = switch (s.path("type").asText()) {
             case "object" -> v.isObject();

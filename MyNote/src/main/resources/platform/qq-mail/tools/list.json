@@ -1,0 +1,60 @@
+{
+  "description": "分页读取收件箱摘要",
+  "input": {
+    "type": "object",
+    "properties": {
+      "page": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      }
+    },
+    "required": [
+      "page"
+    ]
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "total": {
+        "type": "integer"
+      },
+      "messages": {
+        "type": "array",
+        "maxItems": 20,
+        "items": {
+          "type": "object",
+          "properties": {
+            "uid": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "subject": {
+              "type": "string"
+            },
+            "from": {
+              "type": "string"
+            },
+            "unread": {
+              "type": "boolean"
+            },
+            "date": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "uid",
+            "subject",
+            "from",
+            "unread"
+          ]
+        }
+      }
+    },
+    "required": [
+      "total",
+      "messages"
+    ]
+  }
+}

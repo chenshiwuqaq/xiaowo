@@ -1,0 +1,27 @@
+{
+  "description": "读取所选邮件的纯文本正文",
+  "input": {
+    "type": "object",
+    "properties": {
+      "uid": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "uid"
+    ]
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "body": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "body"
+    ]
+  }
+}

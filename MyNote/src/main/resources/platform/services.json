@@ -1,0 +1,105 @@
+[
+  {
+    "id": "qq-mail-reader",
+    "version": 1,
+    "operator": "栖迟只读连接器",
+    "destination": "imaps://imap.qq.com:993",
+    "retention": "仅维持 10 分钟会话，不保存授权码和邮件",
+    "auth": "secretForm",
+    "settings": "https://mail.qq.com/",
+    "hint": "在 QQ 邮箱设置中启用 IMAP，使用 16 位授权码。请勿输入 QQ 密码。",
+    "scopes": {
+      "list": "mail.list",
+      "get": "mail.read"
+    },
+    "contracts": {
+      "list": {
+        "description": "分页读取收件箱摘要",
+        "input": {
+          "type": "object",
+          "properties": {
+            "page": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          "required": [
+            "page"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "total": {
+              "type": "integer"
+            },
+            "messages": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "properties": {
+                  "uid": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 4294967295
+                  },
+                  "subject": {
+                    "type": "string"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "unread": {
+                    "type": "boolean"
+                  },
+                  "date": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "uid",
+                  "subject",
+                  "from",
+                  "unread"
+                ]
+              }
+            }
+          },
+          "required": [
+            "total",
+            "messages"
+          ]
+        }
+      },
+      "get": {
+        "description": "读取所选邮件的纯文本正文",
+        "input": {
+          "type": "object",
+          "properties": {
+            "uid": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          },
+          "required": [
+            "uid"
+          ]
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "body": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "body"
+          ]
+        }
+      }
+    }
+  }
+]

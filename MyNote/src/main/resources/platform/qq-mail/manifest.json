@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 2,
+  "minHostApi": 2,
+  "id": "qq-mail",
+  "name": "QQ 邮箱",
+  "description": "只读查看收件箱，将选中的邮件整理为笔记。",
+  "version": "2.0.0",
+  "entries": [
+    {
+      "surface": "library",
+      "page": "inbox",
+      "context": "none"
+    },
+    {
+      "surface": "toolbar",
+      "page": "inbox",
+      "context": "note"
+    },
+    {
+      "surface": "selection",
+      "page": "inbox",
+      "context": "selection"
+    },
+    {
+      "surface": "workflow",
+      "context": "none",
+      "page": "inbox"
+    }
+  ],
+  "pages": {
+    "inbox": "pages/inbox.json",
+    "message": "pages/message.json"
+  },
+  "permissions": [
+    "notes.create",
+    "notes.append",
+    "mail.list",
+    "mail.read",
+    "workflow.select"
+  ],
+  "actions": [
+    {
+      "id": "save",
+      "type": "notes.previewCreate",
+      "from": "get"
+    },
+    {
+      "id": "append",
+      "type": "notes.previewAppend",
+      "from": "get"
+    }
+  ],
+  "connections": [
+    {
+      "id": "mail",
+      "serviceId": "qq-mail-reader",
+      "version": 1,
+      "auth": "secretForm"
+    }
+  ],
+  "tools": [
+    {
+      "id": "list",
+      "connection": "mail",
+      "effect": "read",
+      "schema": "tools/list.json"
+    },
+    {
+      "id": "get",
+      "connection": "mail",
+      "effect": "read",
+      "schema": "tools/get.json"
+    }
+  ]
+}

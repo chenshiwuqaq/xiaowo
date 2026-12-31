@@ -255,6 +255,17 @@ async function follow(url: URL) {
   if (url.pathname === '/settings') await go('settings', url.searchParams.get('section') || 'types')
   else if (url.pathname === '/market') await go('plugins')
   else if (url.pathname === '/notes' && (await go('notes'))) {
+    const saved=Number(url.searchParams.get('open'))
+    if(saved>0){
+      const api=repo.value
+      await sync()
+      if(!api||repo.value!==api)return
+      try{
+        const local=await api.call<number>('savedNote',{serverId:saved})
+        if(repo.value===api)await open(local)
+      }catch(e){if(repo.value===api)report(e)}
+      return
+    }
     if (!note.value?.serverId || !clean.value) {
       report('请先选择一篇已同步的笔记')
       return

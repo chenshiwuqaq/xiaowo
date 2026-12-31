@@ -32,7 +32,7 @@ const panels = [
 const panel = computed(() => panels.find(p => p.id === route.query.panel)?.id ?? 'classic')
 const purposes=['知识整理','阅读摘录','写作表达','检索与引用','格式与导出','外部服务']
 const CATEGORIES = [{value:-1,label:'全部用途'},...purposes.map((label,i)=>({label,value:i+10}))]
-const kinds=[{value:'',label:'全部技术类型'},{value:'prompt',label:'提示词'},{value:'xw',label:'快捷工作流'},{value:'js',label:'JavaScript'},{value:'mcp',label:'MCP 服务'}]
+const kinds=[{value:'',label:'全部技术类型'},{value:'v2',label:'站内插件 V2'},{value:'prompt',label:'提示词'},{value:'xw',label:'快捷工作流'},{value:'js',label:'JavaScript'},{value:'mcp',label:'MCP 服务'}]
 const kind=ref('')
 const SORTS = [
   { value: 'random', label: '随机推荐' },
@@ -102,7 +102,7 @@ function decorate(p:MarketPlugin){
   p.categoryName=purposes[p.category-10]??'知识整理'
   p.kind??=kindOfMarketLabel(p.capabilityLabel)
   p.source=p.official?'官方':account.profile?.id===p.authorId?'个人':'社区'
-  p.requirements=p.release?(p.release.manifest.permissions.includes('network')?'联网确认':'本地运行'):
+  p.requirements=p.kind==='v2'?'站内插件 V2':p.release?(p.release.manifest.permissions.includes('network')?'联网确认':'本地运行'):
     /联网|飞书/.test(p.scope??'')?'可能联网':/模型/.test(p.scope??'')?'调用模型':p.spec?.steps.some(s=>s.target)?'组合工具':'本地运行'
   return p
 }
@@ -179,7 +179,7 @@ function onSaved(){
     <header class="market__head anim-fade-up">
       <div>
         <h1>插件市场</h1>
-        <p class="muted">为写作助手添加工具，或把自己开发的插件分享给大家。</p>
+        <p class="muted">安装后从「已安装」打开插件，或为笔记添加工作流。</p>
       </div>
       <div v-if="panel === 'classic'" class="market__head-actions">
         <RouterLink class="btn" :to="{ path: '/market', query: { panel: 'developer' } }">开发者中心</RouterLink>

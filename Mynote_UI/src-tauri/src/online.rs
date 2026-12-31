@@ -6,7 +6,13 @@ use tauri::ipc::Channel;
 // Only first-party, fixed navigation. No query parameters, local paths or authorization tokens.
 pub fn web(q: &Value) -> Result<Value> {
     use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    let plugin_path;
     let path = match q["page"].as_str() {
+        Some("plugin") => {
+            let nonce = uuid::Uuid::parse_str(q["nonce"].as_str().ok_or("无效授权链接")?)?;
+            plugin_path = format!("/api/auth/plugin-start/{nonce}");
+            &plugin_path
+        }
         Some("market") => "/market",
         Some("settings") => "/settings",
         Some("notes") => "/notes",
