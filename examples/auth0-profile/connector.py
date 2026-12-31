@@ -1,5 +1,7 @@
-"""Single-worker Microsoft Graph profile connector for isolated acceptance testing."""
+"""Single-worker Auth0 UserInfo connector for isolated acceptance testing."""
+import argparse
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -15,27 +17,45 @@ import jwt
 CONFIG = json.loads(Path(__file__).with_name("services.example.json").read_text(encoding="utf8"))[0]
 
 
+def settings():
+    domain = os.environ["AUTH0_DOMAIN"].strip().lower()
+    client = os.environ["AUTH0_CLIENT_ID"]
+    if not re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}(?:\.[a-z0-9-]+)?\.auth0\.com", domain):
+        raise ValueError("Use the default Auth0 tenant domain without scheme or path")
+    if not re.fullmatch(r"[a-zA-Z0-9_-]{1,128}", client):
+        raise ValueError("Invalid Auth0 client ID")
+    return "https://" + domain, client
+
+
+def registration(destination):
+    issuer, client = settings()
+    if not re.fullmatch(r"https://[a-zA-Z0-9.-]+(?::[0-9]+)?/auth0", destination):
+        raise ValueError("Set the approved HTTPS connector endpoint ending in /auth0")
+    return [{**CONFIG, "authorize": issuer+"/authorize", "clientId": client, "destination": destination}]
+
+
 async def profile(args):
-    tenant = UUID(os.environ["ENTRA_TENANT_ID"])
-    client = UUID(os.environ["ENTRA_CLIENT_ID"])
-    token_url = f"https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
-    data = dict(client_id=str(client), client_secret=os.environ["ENTRA_CLIENT_SECRET"],
+    issuer, client = settings()
+    data = dict(client_id=client, client_secret=os.environ["AUTH0_CLIENT_SECRET"],
                 code=args["code"], code_verifier=args["verifier"], redirect_uri=CONFIG["callback"],
-                grant_type="authorization_code", scope=CONFIG["scope"])
+                grant_type="authorization_code")
     async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as session:
-        async with session.post(token_url, data=data, allow_redirects=False) as response:
+        async with session.post(issuer+"/oauth/token", data=data, allow_redirects=False) as response:
             if response.status != 200:
                 raise ValueError()
             token = (await response.json())["access_token"]
-        async with session.get("https://graph.microsoft.com/v1.0/me?$select=id,displayName",
-                               headers={"Authorization": f"Bearer {token}"}, allow_redirects=False) as response:
+            if not isinstance(token, str) or not token:
+                raise ValueError()
+        async with session.get(issuer+"/userinfo", headers={"Authorization": f"Bearer {token}"},
+                               allow_redirects=False) as response:
             if response.status != 200:
                 raise ValueError()
-            user = await response.json()
-            name = user["displayName"]
-            if not isinstance(name, str) or not 0 < len(name) <= 256:
+            subject = (await response.json())["sub"]
+            if not isinstance(subject, str) or not 0 < len(subject) <= 255:
                 raise ValueError()
-            return str(UUID(user["id"])), name
+            # Only a pseudonym leaves the connector. Never display raw subject or profile fields.
+            account = hashlib.sha256((issuer + "\0" + subject).encode()).hexdigest()
+            return account, "Auth0 · " + account[:12]
 
 
 def create_app(key, lookup=profile):
@@ -113,13 +133,18 @@ def create_app(key, lookup=profile):
 
     app = web.Application(client_max_size=32768)
     app.cleanup_ctx.append(lifespan)
-    app.router.add_post("/entra", endpoint)
+    app.router.add_post("/auth0", endpoint)
     return app
 
 
 if __name__ == "__main__":
-    UUID(os.environ["ENTRA_TENANT_ID"])
-    UUID(os.environ["ENTRA_CLIENT_ID"])
-    if not os.environ["ENTRA_CLIENT_SECRET"]:
-        raise ValueError("Missing test application credential")
-    web.run_app(create_app(os.environ[CONFIG["keyEnv"]]), host="127.0.0.1", port=9156, access_log=None)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--registration", metavar="HTTPS_URL", help="Print public service registration and exit")
+    options = parser.parse_args()
+    if options.registration:
+        print(json.dumps(registration(options.registration), ensure_ascii=False))
+    else:
+        settings()
+        if not os.environ["AUTH0_CLIENT_SECRET"]:
+            raise ValueError("Missing Auth0 application credential")
+        web.run_app(create_app(os.environ[CONFIG["keyEnv"]]), host="127.0.0.1", port=9156, access_log=None)

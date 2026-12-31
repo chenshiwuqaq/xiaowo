@@ -1,5 +1,5 @@
 {
-  "description": "查看授权账户的显示名称",
+  "description": "查看当前测试账号的脱敏识别码",
   "input": {
     "type": "object",
     "properties": {},

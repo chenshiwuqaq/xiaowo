@@ -1,18 +1,18 @@
 [
   {
-    "id": "entra-profile",
+    "id": "auth0-profile",
     "version": 1,
     "operator": "栖迟 OAuth 验收服务",
-    "destination": "https://connector.example.invalid/entra",
-    "retention": "仅内存保留显示名称和临时会话，最长 10 分钟。获取资料后释放访问令牌。",
+    "destination": "https://connector.example.invalid/auth0",
+    "retention": "仅在内存保留脱敏识别码和临时会话，最长 10 分钟。获取识别码后释放访问令牌。",
     "auth": "oauth",
-    "hint": "通过 Microsoft 授权服务读取本人 ID 和显示名称，仅向插件显示名称。",
+    "hint": "通过 Auth0 获取本人账号标识，仅显示脱敏识别码。",
     "scopes": {
       "profileTool": "service.profile.read"
     },
     "contracts": {
       "profileTool": {
-        "description": "查看授权账户的显示名称",
+        "description": "查看当前测试账号的脱敏识别码",
         "input": {
           "type": "object",
           "properties": {},
@@ -33,10 +33,10 @@
         }
       }
     },
-    "keyEnv": "XIAOWO_SERVICE_KEY_ENTRA",
-    "authorize": "https://login.microsoftonline.com/TENANT_ID/oauth2/v2.0/authorize",
+    "keyEnv": "XIAOWO_SERVICE_KEY_AUTH0",
+    "authorize": "https://YOUR_TENANT.us.auth0.com/authorize",
     "clientId": "CLIENT_ID",
     "callback": "https://47.121.202.205/api/auth/plugin-return",
-    "scope": "https://graph.microsoft.com/User.Read"
+    "scope": "openid"
   }
 ]
