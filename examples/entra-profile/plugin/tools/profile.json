@@ -1,0 +1,21 @@
+{
+  "description": "查看授权账户的显示名称",
+  "input": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "output": {
+    "type": "object",
+    "properties": {
+      "displayName": {
+        "type": "string",
+        "maxLength": 256
+      }
+    },
+    "required": [
+      "displayName"
+    ],
+    "additionalProperties": false
+  }
+}

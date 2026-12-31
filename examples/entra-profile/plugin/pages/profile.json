@@ -1,0 +1,6 @@
+{
+  "type": "form",
+  "title": "查看我的显示名称",
+  "tool": "profileTool",
+  "body": "displayName"
+}

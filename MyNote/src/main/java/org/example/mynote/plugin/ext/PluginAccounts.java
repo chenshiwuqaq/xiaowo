@@ -78,15 +78,17 @@ public class PluginAccounts {
     JsonNode call(Scope scope,UUID id,String tool,JsonNode args) {
         var session=session(scope,id);
         var adapter=registry.adapter(scope.service);
+        JsonNode result;
         try {
-            var result=adapter==null?registry.dispatch(scope.service,tool,scope.install,session.handle.toString(),args)
+            result=adapter==null?registry.dispatch(scope.service,tool,scope.install,session.handle.toString(),args)
                     :adapter.call(session.handle,tool,args);
-            session(scope,id);
-            return result;
         } catch (BizException e) {
             if (e.getCode().equals(ResultCode.NOT_FOUND.getCode())) disconnect(scope,id);
             throw e;
         }
+        // A different active account invalidates this response, not the old connection.
+        session(scope,id);
+        return result;
     }
     void disconnect(Scope scope,UUID id) {
         require(id!=null,"请选择账号");
@@ -128,22 +130,35 @@ public class PluginAccounts {
         starts.put(state,new Redirect(scope,verifier,url,System.currentTimeMillis()+180000));
         return state;
     }
-    String redirect(UUID id,String browser) {
-        var start=starts.remove(id);
+    record Launch(String url,boolean oauth) {}
+    Launch redirect(UUID id,String browser) {
+        var start=starts.get(id);
         require(start!=null && start.expires>System.currentTimeMillis(),"链接已过期");
-        if (start.verifier!=null) grants.put(id,new Grant(start.owner,start.verifier,browser,start.expires,null));
-        return start.address;
+        // Publish the pending grant before a poll can see that the launch is consumed.
+        starts.compute(id,(key,pending)->{
+            require(pending==start,"链接已使用");
+            if (start.verifier!=null) grants.put(id,new Grant(start.owner,start.verifier,browser,start.expires,null));
+            return null;
+        });
+        return new Launch(start.address,start.verifier!=null);
     }
     void callback(UUID id,String browser,String code,String origin) {
         grants.compute(id,(key,g)->{
-            require(g!=null && ServiceRegistry.origin(registry.config(g.owner.service)).equals(origin) && g.browser.equals(browser) && g.code==null && g.expires>System.currentTimeMillis()
-                    && code!=null && !code.isBlank() && code.length()<=4096,"授权已失效");
+            require(g!=null && ServiceRegistry.origin(registry.config(g.owner.service)).equals(origin)
+                    && g.browser.equals(browser) && g.code==null && g.expires>System.currentTimeMillis(),"授权已失效");
+            if (code==null) return null; // The provider returned an error instead of an authorization code.
+            require(!code.isBlank() && code.length()<=4096,"授权码无效");
             return new Grant(g.owner,g.verifier,g.browser,g.expires,code);
         });
     }
     boolean finish(Scope scope,UUID id) {
         require(id!=null,"授权已取消");
-        if (starts.containsKey(id)) return false;
+        var pending=starts.get(id);
+        if (pending!=null) {
+            require(pending.owner.equals(scope) && pending.verifier!=null &&
+                    pending.expires>System.currentTimeMillis(),"授权已失效");
+            return false;
+        }
         var g=grants.get(id);
         require(g!=null && g.owner.equals(scope) && g.expires>System.currentTimeMillis(),"授权已失效");
         if (g.code==null) return false;

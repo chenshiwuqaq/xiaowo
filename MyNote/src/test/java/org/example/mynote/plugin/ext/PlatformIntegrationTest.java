@@ -165,7 +165,7 @@ class PlatformIntegrationTest {
         var a=new PluginAccounts.Scope(1,"p","i",1,"login","key","svc");
         var b=new PluginAccounts.Scope(1,"p","i",1,"other","key","svc");
         var start=accounts.begin(a,false);
-        assertTrue(accounts.redirect(start,"browser").contains("code_challenge_method=S256"));
+        assertTrue(accounts.redirect(start,"browser").url().contains("code_challenge_method=S256"));
         assertThrows(BizException.class,()->accounts.redirect(start,"browser"));
         assertThrows(BizException.class,()->accounts.callback(start,"other","code","https://provider.invalid"));
         assertThrows(BizException.class,()->accounts.callback(start,"browser","code","https://other.invalid"));
