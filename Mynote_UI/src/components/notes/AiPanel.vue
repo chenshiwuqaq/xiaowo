@@ -816,7 +816,7 @@ defineExpose({ setQuestion, quickAction })
               @click="showAllPlugins = !showAllPlugins">{{ showAllPlugins ? '只看当前类型' : '临时查看全部' }}</button>
           </div>
           <p v-if="!visibleTools.length && !toolsError" class="muted">
-            此类型还没有可用插件。可以按类型选择插件，或前往<RouterLink to="/market">插件市场</RouterLink>安装。
+            此类型还没有快捷工具。可以按类型选择工具，或前往<RouterLink to="/market">插件市场</RouterLink>安装。
           </p>
           <div v-for="tool in visibleTools" :id="'ai-tool-' + tool.id" :key="tool.id" class="ai__section">
             <div class="ai__section-head">

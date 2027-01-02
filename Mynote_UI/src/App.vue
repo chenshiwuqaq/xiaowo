@@ -8,7 +8,8 @@
 import TitleBadge from '@/components/TitleBadge.vue'
 import WelcomeGuide from '@/components/WelcomeGuide.vue'
 import { ElMessage } from 'element-plus'
-import { computed, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onBeforeUnmount, ref, watch } from 'vue'
+import { providePluginWindows } from '@/components/market/pluginWindows'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
@@ -19,6 +20,11 @@ const route = useRoute()
 const router = useRouter()
 const theme = useThemeStore()
 const user = useUserStore()
+const windows = providePluginWindows()
+const PluginWindow = defineAsyncComponent(() => import('@/components/market/PluginWindow.vue'))
+watch([() => user.token, () => user.profile?.id, () => route.meta.public], () => {
+  windows.items.value = []
+}, { flush: 'sync' })
 
 const drawerOpen = ref(false)
 
@@ -72,6 +78,7 @@ onMounted(async () => {
     <!-- 装饰图案层：跟随 themeStore，不参与交互 -->
     <div class="shell__pattern" :style="theme.pageBackgroundStyle" aria-hidden="true" />
     <ParticleField v-if="!bare && theme.particle" />
+    <PluginWindow v-for="(item, index) in windows.items.value" :key="item.release.id" :item="item" :index="index" />
 
     <header v-if="!bare" class="topbar">
       <button class="brand" type="button" @click="router.push('/home')">

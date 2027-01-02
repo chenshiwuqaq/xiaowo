@@ -2,6 +2,7 @@
 import { exampleValue } from '@/api/flow'
 import {disclosure,pluginLink} from '@/api/platform'
 import {useRouter} from 'vue-router'
+import {usePluginWindows} from './pluginWindows'
 import { impact } from '@/api/composition'
 import { computed, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -23,6 +24,7 @@ const liked = ref(false)
 const likeCount = ref(0)
 
 const router=useRouter()
+const windows=usePluginWindows()
 const installing=ref(false)
 const mockArgs=ref('{}'), output=ref('')
 async function install(r:Release){
@@ -37,7 +39,11 @@ async function install(r:Release){
     await extensionApi.install(r.id,r.manifest.permissions,r.manifest.platform?.digest)
     ElMessage.success(r.manifest.runtime==='mcp'?'已安装，请绑定个人连接':'已安装')
     emit('changed');emit('close')
-    if(r.manifest.platform?.entries.some(e=>e.surface==='library'))void router.push(pluginLink(r.id))
+    if(prior)windows?.close(prior.id)
+    if(r.manifest.platform?.entries.some(e=>e.surface==='library')){
+      if(windows)windows.open({...r,installed:true,enabled:true})
+      else void router.push(pluginLink(r.id))
+    }
   }catch(e){ElMessage.error((e as Error).message)}finally{installing.value=false}
 }
 async function simulate(r:Release,tool:string){

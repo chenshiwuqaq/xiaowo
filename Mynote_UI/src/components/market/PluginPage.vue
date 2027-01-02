@@ -6,27 +6,71 @@ import {platform,disclosure,type Status,type Draft} from '@/api/platform'
 import ExtensionArguments from '@/components/notes/ExtensionArguments.vue'
 import PluginFiles from './PluginFiles.vue'
 import PluginSave from './PluginSave.vue'
-const props=defineProps<{release:Release;pages:string[];manage?:boolean;editor?:boolean;pick?:{consumer:string;step:string;message:string}}>()
-const emit=defineEmits<{close:[];insert:[text:string];picked:[ticket:string]}>()
+import {mailUpdates} from './mailUpdates'
+const props=defineProps<{release:Release;pages:string[];floating?:boolean;manage?:boolean|number;editor?:boolean;pick?:{consumer:string;step:string;message:string}}>()
+const emit=defineEmits<{close:[];insert:[text:string];picked:[ticket:string];arrival:[];newMail:[hasNew:boolean];reconnect:[needed:boolean]}>()
 const m=props.release.manifest
+const autoExpand=defineModel<boolean>('autoExpand')
 const plan=m.platform!
 const id=props.release.id
 const pageId=ref(props.pages[0]!)
 const page=computed(()=>plan.pages[pageId.value]!)
 const binding=computed(()=>plan.tools.find(t=>t.id===page.value.tool)?.connection)
 const service=computed(()=>binding.value?plan.services[binding.value]:undefined)
+const qq=computed(()=>service.value?.id==='qq-mail-reader')
 const state=ref<Status>()
 const accounts=computed(()=>binding.value?state.value?.connections[binding.value]:undefined)
 const active=computed(()=>accounts.value?.current)
 const current=computed(()=>accounts.value?.accounts.find(a=>a.id===active.value))
-const managing=ref(props.manage),login=ref(false),address=ref(''),secret=ref(''),issue=ref(''),busy=ref(false)
+const managing=ref(!!props.manage),login=ref(false),address=ref(''),secret=ref(''),issue=ref(''),busy=ref(false)
 const previews=ref<Draft[]>([]),from=ref(''),detail=ref<Draft>()
 type Row=Record<string,string|number|boolean>
 const rows=ref<Row[]>([]),total=ref(0),number=ref(1),filter=ref('')
 const matches=computed(()=>rows.value.filter(r=>[r[page.value.label],r[page.value.subtitle]].join(' ').toLowerCase().includes(filter.value.toLowerCase())))
-const launch=inject<(nonce:string)=>Promise<void>>('plugin-launch')
+const launch=inject<((nonce:string)=>Promise<void>)|null>('plugin-launch',null)
+const inbox=computed(()=>props.floating&&qq.value&&page.value.type==='list'&&page.value.tool==='list')
+const newIds=ref(new Set<number>())
+const delayed=ref(false)
+let latest:number|undefined, polling:AbortController|undefined
+watch(()=>newIds.value.size,n=>emit('newMail',n>0))
+function observeMail(messages:Row[]){
+  const update=mailUpdates(latest,messages)
+  latest=update.latest
+  delayed.value=false
+  if(update.arrivals.length){
+    for(const id of update.arrivals)newIds.value.add(id)
+    emit('arrival')
+  }
+}
+async function checkMail(){
+  if(busy.value||polling||!active.value||!inbox.value)return
+  const op=polling=new AbortController()
+  try{
+    const data=await call('list',{page:1},op.signal)
+    const messages=data.messages as Row[]
+    observeMail(messages)
+    if(number.value===1){
+      rows.value=messages
+      total.value=Number(data.total)
+    }
+  }catch(e){
+    if(op.signal.aborted)return
+    if(getCode(e)===404)expired()
+    else delayed.value=true
+  }finally{if(polling===op)polling=undefined}
+}
+watch([active,inbox,pageId,()=>state.value?.revision],(_,__,cleanup)=>{
+  latest=undefined
+  newIds.value.clear()
+  delayed.value=false
+  if(!inbox.value||!active.value)return
+  const interval=window.setInterval(checkMail,30000)
+  cleanup(()=>{clearInterval(interval);polling?.abort();polling=undefined})
+},{flush:'sync'})
+watch(()=>props.pages,pages=>{if(!pages.includes(pageId.value))pageId.value=pages[0]!},{flush:'sync'})
 let task:AbortController|undefined,timer:number|undefined
 function cancel(){
+  polling?.abort()
   task?.abort()
   task=undefined
   busy.value=false
@@ -40,6 +84,8 @@ function clear(){
   total.value=0
 }
 function expired(){
+  emit('reconnect',true)
+  clearTimeout(timer)
   cancel()
   clear()
   login.value=true
@@ -67,6 +113,7 @@ async function call(tool:string,args:object,signal:AbortSignal,confirmed=false){
 async function list(signal:AbortSignal,n:number){
   const data=await call(page.value.tool,{page:n},signal)
   rows.value=data[page.value.items] as Row[]
+  if(inbox.value&&n===1)observeMail(rows.value)
   total.value=Number(data.total??rows.value.length)
   number.value=n
   filter.value=''
@@ -75,18 +122,24 @@ async function list(signal:AbortSignal,n:number){
 async function refresh(signal:AbortSignal){
   const next=await platform.status(id)
   signal.throwIfAborted()
+  if(state.value&&(state.value.revision!==next.revision||binding.value&&active.value!==next.connections[binding.value]?.current)){
+    clear()
+    number.value=1
+  }
   state.value=next
   clearTimeout(timer)
   if(current.value) timer=window.setTimeout(expired,Math.max(0,current.value.expires-Date.now()))
   login.value=!!service.value&&!active.value
+  emit('reconnect',false)
   if(!login.value&&!managing.value&&page.value.type==='list')await list(signal,number.value)
 }
 function load(){return run(refresh)}
 onMounted(load)
+watch(()=>props.manage,value=>{managing.value=!!value;clear();void load()})
 watch(pageId,()=>{clear();number.value=1;managing.value=false;void load()})
 function connection(action:string,key?:string){
-  const account=address.value
-  const code=secret.value
+  const account=qq.value&&/^\d+$/.test(address.value)?address.value+'@qq.com':address.value
+  const code=qq.value?secret.value.trim():secret.value
   const popup=!launch&&['authorize','settings'].includes(action)?window.open('about:blank','_blank'):null
   if(popup)popup.opener=null
   void run(async signal=>{
@@ -94,7 +147,7 @@ function connection(action:string,key?:string){
       action,binding:binding.value,revision:state.value!.revision,id:idValue,
       ...(action==='connect'?{account,secret:code}:{})
     },signal)
-    if(['switch','disconnect'].includes(action)){clear();number.value=1;clearTimeout(timer)}
+    if(['switch','disconnect'].includes(action)){clear();number.value=1}
     let value
     try{value=await send(action,key);signal.throwIfAborted()}
     catch(e){popup?.close();throw e}
@@ -121,6 +174,7 @@ function open(row:Row){
   void run(async signal=>{
     const key=row[page.value.key]!
     const data=await call(config.tool,{[config.argument]:key},signal)
+    if(inbox.value)newIds.value.delete(Number(row.uid))
     from.value=config.tool
     detail.value={source:String(key),title:String(row[page.value.label]??'').slice(0,200),content:String(data[config.body])}
   })
@@ -153,16 +207,22 @@ async function insert(text:string){
 }
 </script>
 <template>
-  <section class="plugin-page card stack">
-    <header class="row">
-      <button class="btn btn--sm" @click="emit('close')">‹ {{pick?'取消工作流':editor?'返回插件':'已安装'}}</button>
-      <h2 class="grow">{{m.name}}</h2>
+  <section class="plugin-page stack" :class="{card:!floating,floating}">
+    <header v-if="!floating||state" class="row">
+      <button v-if="!floating" class="btn btn--sm" @click="emit('close')">‹ {{pick?'取消工作流':editor?'返回插件':'已安装'}}</button>
+      <h2 v-if="!floating" class="grow">{{m.name}}</h2>
+      <small v-else class="grow muted">{{release.authorName}} · v{{m.version}}</small>
       <span v-if="current" class="chip">{{current.label}}</span>
       <button v-if="state" class="btn btn--sm" :disabled="busy" @click="managing=!managing;clear();load()">{{managing?'返回使用':'账号与权限'}}</button>
     </header>
     <nav v-if="pages.length>1" class="row">
       <button v-for="p in pages" :key="p" class="btn btn--sm" :class="{'btn--primary':p===pageId}" @click="pageId=p">{{plan.pages[p]?.title}}</button>
     </nav>
+    <div v-if="inbox&&active" class="mail-status row">
+      <small class="grow">{{delayed?'检查新邮件失败，稍后自动重试':'每 30 秒检查新邮件 · 收起后仍提醒'}}</small>
+      <label><input type="checkbox" v-model="autoExpand"> 新邮件自动展开</label>
+      <button v-if="newIds.size" class="btn btn--sm" @click="newIds.clear()">清除新邮件标记</button>
+    </div>
     <p v-if="busy" role="status">正在处理… <button class="btn btn--sm" @click="cancel">取消等待</button></p>
     <p v-if="issue" class="issue" role="alert">{{issue}} <button class="btn btn--sm" @click="load">重试</button></p>
     <template v-if="state">
@@ -178,18 +238,31 @@ async function insert(text:string){
         <button v-if="service&&!login" class="btn" @click="login=true">连接其他账号</button>
       </section>
       <form v-if="login&&service" class="stack connect" autocomplete="off" @submit.prevent="connection(service.auth==='oauth'?'authorize':'connect')">
-        <h3>连接账号</h3>
-        <p>{{service.operator}} · {{service.destination}}</p>
-        <p class="muted">{{service.hint}} {{service.retention}}</p>
-        <p class="plain">{{disclosure(m)}}</p>
-        <template v-if="service.auth==='secretForm'">
+        <h3>{{qq?'连接 QQ 邮箱':'连接账号'}}</h3>
+        <template v-if="qq">
+          <div class="guide stack">
+            <strong>在 QQ 邮箱官网获取授权码</strong>
+            <p>登录后进入「设置 → 账号与安全 → 安全设置」，开启 IMAP 服务，生成并复制 16 位授权码。</p>
+            <button v-if="service.settings" type="button" class="btn" :disabled="busy" @click="connection('settings')">打开 QQ 邮箱官网 ↗</button>
+          </div>
+          <label>QQ 号或 QQ 邮箱地址<input v-model.trim="address" class="field" required maxlength="71" placeholder="QQ 号或 xxx@qq.com" autocomplete="off"></label>
+          <label>邮箱授权码<input v-model.trim="secret" class="field" required pattern="[A-Za-z0-9]{16}" title="请输入 16 位邮箱授权码" type="password" placeholder="16 位授权码，请勿填写 QQ 密码" autocomplete="new-password"></label>
+          <small>{{service.operator}} · {{service.destination}}<br>{{service.retention}}。授权码不会交给插件作者或 AI。</small>
+          <details><summary>查看插件权限</summary><p class="plain">{{disclosure(m)}}</p></details>
+        </template>
+        <template v-else>
+          <p>{{service.operator}} · {{service.destination}}</p>
+          <p class="muted">{{service.hint}} {{service.retention}}</p>
+          <p class="plain">{{disclosure(m)}}</p>
+        </template>
+        <template v-if="!qq&&service.auth==='secretForm'">
           <label>账号或邮箱<input v-model.trim="address" class="field" required maxlength="254" autocomplete="off"></label>
           <label>授权码或 API 密钥<input v-model="secret" class="field" required maxlength="4096" type="password" autocomplete="new-password"></label>
           <small>仅交给以上服务验证，不交给插件脚本或模型。</small>
         </template>
         <div class="row">
           <button type="submit" class="btn btn--primary" :disabled="busy">{{service.auth==='oauth'?'登录并授权':'验证并连接'}}</button>
-          <button v-if="service.settings" type="button" class="btn" :disabled="busy" @click="connection('settings')">前往{{m.name}}设置 ↗</button>
+          <button v-if="!qq&&service.settings" type="button" class="btn" :disabled="busy" @click="connection('settings')">前往{{m.name}}设置 ↗</button>
         </div>
       </form>
       <template v-else-if="!managing">
@@ -217,7 +290,8 @@ async function insert(text:string){
             <button class="btn" :disabled="busy" @click="load">刷新</button>
           </div>
           <button v-for="r in matches" :key="String(r[page.key])" class="record" :disabled="busy" @click="open(r)">
-            <strong>{{r[page.label]}}</strong><small class="muted">{{r[page.subtitle]}}</small>
+            <strong><span v-if="inbox&&newIds.has(Number(r.uid))" class="fresh">新邮件</span>{{r[page.label]}}</strong>
+            <small class="muted">{{r[page.subtitle]}}</small>
           </button>
           <p v-if="!busy&&!matches.length&&!issue" class="muted">{{filter?'没有匹配的记录':'暂无内容'}}</p>
           <div class="row">
@@ -235,6 +309,13 @@ async function insert(text:string){
 </template>
 <style scoped>
 .plugin-page{padding:clamp(14px,3vw,28px);font-size:14px;overflow-wrap:anywhere;line-height:1.65}
+.plugin-page.floating{padding:16px}
+.guide,.mail-status{padding:12px;background:var(--brand-soft);border-radius:var(--r-md);color:var(--brand-text)}
+.fresh{display:inline-block;padding:1px 6px;border-radius:var(--r-sm);background:var(--brand-deep);color:white;font-size:12px;margin-right:6px}
+.connect summary{cursor:pointer;color:var(--brand-text)}
+.floating .body{max-height:none}
+.floating .connect{margin:0 auto}
+.floating .record{font-size:14px;overflow-wrap:anywhere}
 .stack,.plugin-page :deep(.stack){display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .plugin-page :deep(.row){display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .plugin-page :deep(.grow){flex:1 1 180px;min-width:0}

@@ -21,6 +21,7 @@ import FolderTree from '@/components/notes/FolderTree.vue'
 import ShareNote from '@/components/notes/ShareNote.vue'
 import NoteEditor from '@/components/notes/NoteEditor.vue'
 import AiPanel from '@/components/notes/AiPanel.vue'
+import { usePluginWindows } from '@/components/market/pluginWindows'
 import { useNotesStore } from '@/stores/notes'
 import { useThemeStore } from '@/stores/theme'
 import { useUserStore } from '@/stores/user'
@@ -30,6 +31,7 @@ const router = useRouter()
 const notes = useNotesStore()
 const theme = useThemeStore()
 const userStore = useUserStore()
+const windows = usePluginWindows()
 
 // ---------- 编辑器本地镜像 ----------
 const editorContent = ref('')
@@ -599,6 +601,24 @@ const noteScope: NoteScope = {
 function onInsert(text: string, pluginResult = false) {
   editorRef.value?.insertText(text, pluginResult)
 }
+
+watch([() => notes.current?.id, () => notes.selection], () => windows?.leaveContext())
+watch(editorRef, editor => {
+  if (!windows) return
+  windows.insert.value = editor ? text => {
+    if (switching.value || applying.value || rewritePreview.value) {
+      ElMessage.warning('请先完成当前笔记操作')
+      return
+    }
+    onInsert(text, true)
+  } : undefined
+})
+onBeforeUnmount(() => {
+  if (windows) {
+    windows.insert.value = undefined
+    windows.leaveContext()
+  }
+})
 
 function onApplied(detail: import('@/api/types').NoteDetail) {
   notes.adoptDetail(detail)
@@ -1193,6 +1213,7 @@ const DIAGRAM_TYPES = [
           <h2>挑一篇笔记，或写点新的</h2>
           <p class="muted">左边选一篇继续写，或点「新建笔记」开启一页空白。</p>
           <button type="button" class="btn btn--primary" @click="createNote(notes.activeFolderId)">新建笔记</button>
+          <RouterLink class="btn" to="/market?panel=installed">打开已安装插件</RouterLink>
         </div>
       </div>
     </main>

@@ -179,7 +179,7 @@ function onSaved(){
     <header class="market__head anim-fade-up">
       <div>
         <h1>插件市场</h1>
-        <p class="muted">安装后从「已安装」打开插件，或为笔记添加工作流。</p>
+        <p class="muted">从「已安装」或「AI 助手 → 插件」打开插件页面，或为笔记添加工作流。</p>
       </div>
       <div v-if="panel === 'classic'" class="market__head-actions">
         <RouterLink class="btn" :to="{ path: '/market', query: { panel: 'developer' } }">开发者中心</RouterLink>

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import PluginPage from './PluginPage.vue'
+import {usePluginWindows} from './pluginWindows'
 import {platform,pluginLink} from '@/api/platform'
 import {useRoute,useRouter} from 'vue-router'
 import {watch} from 'vue'
@@ -35,10 +36,12 @@ const name=ref(''),endpoint=ref(''),query=ref('')
 const detail=ref<number|null>(null), ext=ref<Release|null>(null), fork=ref<AiToolDetail|null>(null)
 const installed=computed(()=>groupReleases(releases.value.filter(r=>r.published||r.installed||r.mine),{},{installedOnly:true}))
 const route=useRoute(),router=useRouter()
+const windows=usePluginWindows()
 const labels=ref<Record<number,string>>({})
 const pages=(r:Release)=>r.manifest.platform?.entries.filter(e=>e.surface==='library').map(e=>e.page)??[]
 const current=computed(()=>releases.value.find(r=>r.installed&&r.enabled&&r.id===Number(route.query.plugin)&&pages(r).length))
 async function updateLabels(){
+  if(windows)return
   for(const r of releases.value.filter(r=>r.installed&&r.enabled&&pages(r).length)){
     const plan=r.manifest.platform!
     try{
@@ -57,6 +60,7 @@ async function refresh(){
   try{
     const [rs,cs,ts,gs,ls,bs]=await Promise.all([extensionApi.list(),extensionApi.connections(),host.catalog(),host.grants(),aiToolApi.mine(),host.bindings()])
     bindings.value=Object.fromEntries(bs.map(b=>[b.runtime,b]))
+    windows?.reconcile(rs)
     releases.value=rs;if(!route.query.plugin)void updateLabels();connections.value=cs;tools.value=ts;grants.value=gs;mine.value=ls
   }catch(e){ElMessage.error((e as Error).message)}
 }
@@ -76,7 +80,11 @@ async function change(t:AiToolDetail|Release,remove=false){
   const msg=await impact(t.pluginId)
   if((msg||remove)&&!await ElMessageBox.confirm((remove?'卸载后将清除已保存的插件结果和独立存储。':'')+msg,'依赖检查',{confirmButtonText:'继续',cancelButtonText:'取消'}).then(()=>true,()=>false))return
   await act(async()=>{
-    if('manifest' in t)return remove?extensionApi.uninstall(t.id):extensionApi.enable(t.id,!t.enabled)
+    if('manifest' in t){
+      await (remove?extensionApi.uninstall(t.id):extensionApi.enable(t.id,!t.enabled))
+      if(remove||t.enabled)windows?.close(t.id)
+      return
+    }
     return remove?aiToolApi.remove(t.id!):aiToolApi.toggle(t.id!)
   })
 }
@@ -138,11 +146,13 @@ async function connect(){
     </article>
     <article v-for="g in installed.filter(g=>matches(g.current!.manifest.name))" :key="g.key" class="card line">
       <div class="grow"><strong>{{g.current!.manifest.name}}</strong><p class="muted">{{g.current!.authorName}} · v{{g.current!.manifest.version}} · {{g.current!.enabled?'已启用':'已停用'}}</p></div>
-      <RouterLink v-if="g.current!.enabled&&pages(g.current!).length" class="btn btn--primary" :to="pluginLink(g.current!.id)">{{labels[g.current!.id]||'打开'}}</RouterLink>
+      <button v-if="windows&&g.current!.enabled&&pages(g.current!).length" class="btn btn--primary" @click="windows.open(g.current!)">{{windows.find(g.current!.id)?'显示浮窗':'打开浮窗'}}</button>
+      <RouterLink v-else-if="g.current!.enabled&&pages(g.current!).length" class="btn btn--primary" :to="pluginLink(g.current!.id)">{{labels[g.current!.id]||'打开'}}</RouterLink>
       <RouterLink v-else-if="g.current!.enabled" class="btn btn--primary" :to="{path:'/notes',query:{extension:g.current!.id}}">在笔记中打开</RouterLink>
       <button v-else class="btn btn--primary" @click="change(g.current!)">启用</button>
       <details class="management"><summary>管理</summary><div class="line">
-      <RouterLink v-if="g.current!.enabled&&pages(g.current!).length" class="btn btn--sm" :to="pluginLink(g.current!.id,true)">账号与权限</RouterLink>
+      <button v-if="windows&&g.current!.enabled&&pages(g.current!).length" class="btn btn--sm" @click="windows.open(g.current!,undefined,true)">账号与权限</button>
+      <RouterLink v-else-if="g.current!.enabled&&pages(g.current!).length" class="btn btn--sm" :to="pluginLink(g.current!.id,true)">账号与权限</RouterLink>
       <AppSelect :model-value="g.current!.id" aria-label="查看其他版本"
         :options="g.versions.map(r => ({ value: r.id, label: 'v' + r.manifest.version }))"
         @update:model-value="viewVersion(g.versions, $event)" />
