@@ -29,14 +29,14 @@ class PlatformStorage {
                 AND LOWER(table_name) IN ('mn_ext_v2_install','mn_ext_v2_write')
                 """,Integer.class)==2;
     }
-    private <T> Optional<T> read(long user,String pid,String key,Class<T> type) {
+    <T> Optional<T> read(long user,String pid,String key,Class<T> type) {
         return db.query("SELECT spec FROM mn_plugin_argument WHERE user_id=? AND plugin_id=? AND tool_key=?",
                 (r,n)->{
                     try { return json.readValue(r.getString(1),type); }
                     catch (JsonProcessingException ex) { throw new BizException("无法读取插件安装记录"); }
                 },user,pid,key).stream().findFirst();
     }
-    private void put(long user,String pid,String key,Object value) {
+    void put(long user,String pid,String key,Object value) {
         try {
             db.update("""
                     INSERT INTO mn_plugin_argument(user_id,plugin_id,tool_key,spec) VALUES(?,?,?,?)
@@ -45,7 +45,15 @@ class PlatformStorage {
         } catch (JsonProcessingException ex) { throw new BizException("无法保存插件安装记录"); }
     }
 
+    void remove(long user,String pid,String key) {
+        db.update("DELETE FROM mn_plugin_argument WHERE user_id=? AND plugin_id=? AND tool_key=?",user,pid,key);
+    }
+    static final String WINDOW=":v2:window";
+    Set<String> windows(long user) {
+        return new HashSet<>(db.queryForList("SELECT plugin_id FROM mn_plugin_argument WHERE user_id=? AND tool_key=?",String.class,user,WINDOW));
+    }
     void install(long user,String pid,long release,String digest) {
+        db.update("DELETE FROM mn_plugin_argument WHERE user_id=? AND plugin_id=? AND (tool_key LIKE ':v2:login:%' OR tool_key=?)",user,pid,WINDOW);
         var previous=read(user,pid,":v2",Grant.class);
         // Keep existing grants and receipts together across a later schema migration.
         if (previous.isPresent() || !dedicated()) {

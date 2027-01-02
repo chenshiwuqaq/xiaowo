@@ -78,6 +78,8 @@ export interface RunLog {
 }
 
 export const extensionApi = {
+  windows: () => get<Release[]>('/extensions/windows'),
+  window: (id:number,open:boolean) => put('/extensions/'+id+'/window',{open}),
   connections: () => get<Connection[]>('/extensions/connections'),
   connect: (name:string,endpoint:string) => post('/extensions/connections',{name,endpoint}),
   revoke: (id:number) => del('/extensions/connections/'+id),

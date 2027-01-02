@@ -66,7 +66,7 @@ public class QqMailbox {
             retained = true; // 后续请求仅使用随机会话标识
             return page;
         } catch (AuthenticationFailedException e) {
-            throw new BizException("QQ 邮箱拒绝登录，请检查邮箱地址、IMAP 服务和授权码");
+            throw new BizException(ResultCode.LOGIN_FAILED,"QQ 邮箱拒绝登录，请检查邮箱地址、IMAP 服务和授权码");
         } catch (Exception e) {
             throw new BizException("连接 QQ 邮箱失败，请稍后重试");
         } finally {

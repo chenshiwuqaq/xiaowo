@@ -13,6 +13,7 @@ final class MailAdapter implements ServiceRegistry.Adapter {
     private final QqMailbox mail;
     private final ObjectMapper json;
     public String id() {return "qq-mail-reader";}
+    public boolean canRemember() {return true;}
     public UUID connect(String account,String secret) {return mail.connect(account,secret).session();}
     public void close(UUID session) {mail.close(session);}
     public JsonNode call(UUID session,String tool,JsonNode args) {

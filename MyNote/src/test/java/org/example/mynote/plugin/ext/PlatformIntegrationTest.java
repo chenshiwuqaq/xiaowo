@@ -9,6 +9,7 @@ import org.example.mynote.dto.AiToolRunDTO;
 import org.example.mynote.entity.AiToolDO;
 import org.example.mynote.entity.UserDO;
 import org.example.mynote.service.NoteService;
+import org.example.mynote.service.QqMailbox;
 import org.junit.jupiter.api.*;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -36,6 +37,8 @@ class PlatformIntegrationTest {
     @Autowired ExtensionStore store;
     @Autowired ServiceRegistry services;
     @Autowired PlatformController controller;
+    @Autowired ExtensionController extensions;
+    @org.springframework.boot.test.mock.mockito.MockBean QqMailbox mail;
     @Autowired Packages packages;
     @Autowired JdbcTemplate db;
     @Autowired UserDAO users;
@@ -67,9 +70,104 @@ class PlatformIntegrationTest {
             for(var statement:sql.split(";")) if(!statement.isBlank()) db.execute(statement);
         }
     }
+    private long root() {
+        return db.queryForList("select id from mn_user where account='root'",Long.class)
+                .stream().findFirst().orElseGet(()->user("root"));
+    }
+    private void login(String token) {
+        var request=new MockHttpServletRequest();
+        request.addHeader("Authorization","Bearer "+token);
+        RequestContextHolder.setRequestAttributes(new ServletRequestAttributes(request));
+    }
+    private Result<List<ExtensionStore.Listing>> windows() {
+        return extensions.windows(new MockHttpServletResponse());
+    }
+    @Test void rememberedMailboxAndWindowAreScopedAndRevocable() throws Exception {
+        migrate("10_extensions","11_plugin_composition");
+        root();
+        long u=user("mailuser"),other=user("mailother");
+        UserContext.set(u);
+        login("device-a");
+        var r=store.catalog(u).stream().filter(x->x.manifest().id().equals("qq-mail")).findFirst().orElseThrow();
+        long id=r.id();
+        var m=r.manifest();
+        store.install(u,id,m.permissions(),m.platform().digest());
+        extensions.window(id,new ExtensionController.Window(true));
+        assertEquals(id,windows().getData().get(0).id());
+        var input=new PlatformController.Connection();
+        input.revision=controller.status(id).getData().revision();
+        input.binding="mail";
+        input.action="connect";
+        input.account="sample@qq.com";
+        input.secret="fixtureOnly12345";
+        when(mail.connect(input.account,input.secret)).thenAnswer(inv->new QqMailbox.Page(UUID.randomUUID(),0,List.of()));
+        controller.connection(id,input);
+        var initial=controller.status(id).getData();
+        assertNull(initial.remembered().get("mail").id());
+        input.action="disconnect";
+        input.id=initial.connections().get("mail").current();
+        controller.connection(id,input);
+        input.id=null;
+        input.action="connect";
+        input.remember=true;
+        controller.connection(id,input);
+        var saved=controller.status(id).getData();
+        var first=saved.connections().get("mail").current();
+        var key=saved.remembered().get("mail").id();
+        assertNotNull(key);
+        String encrypted=db.queryForObject("select spec from mn_plugin_argument where user_id=? and tool_key like ':v2:login:%'",String.class,u);
+        for(String data:List.of(encrypted,json.writeValueAsString(saved),json.writeValueAsString(windows()))) {
+            assertFalse(data.contains(input.account));
+            assertFalse(data.contains(input.secret));
+        }
+        input.action="resume";
+        input.id=key;
+        input.account=input.secret=null;
+        UserContext.set(other);
+        assertTrue(windows().getData().isEmpty());
+        assertThrows(BizException.class,()->controller.connection(id,input));
+        UserContext.set(u);
+        login("device-b");
+        assertNull(controller.status(id).getData().connections().get("mail").current());
+        controller.connection(id,input);
+        controller.connection(id,input);
+        verify(mail,times(3)).connect("sample@qq.com","fixtureOnly12345");
+        var second=controller.status(id).getData().connections().get("mail").current();
+        assertNotNull(second);
+        assertNotEquals(first,second);
+        extensions.window(id,new ExtensionController.Window(false));
+        assertTrue(windows().getData().isEmpty());
+        assertEquals(key,controller.status(id).getData().remembered().get("mail").id());
+        input.action="forget";
+        controller.connection(id,input);
+        login("device-a");
+        assertNull(controller.status(id).getData().connections().get("mail").current());
+        input.action="resume";
+        assertThrows(BizException.class,()->controller.connection(id,input));
+        input.id=null;
+        input.action="connect";
+        input.account="sample@qq.com";
+        input.secret="fixtureOnly12345";
+        controller.connection(id,input);
+        input.id=controller.status(id).getData().remembered().get("mail").id();
+        login("device-c");
+        input.action="resume";
+        when(mail.connect(input.account,input.secret)).thenThrow(new BizException(ResultCode.LOGIN_FAILED));
+        assertThrows(BizException.class,()->controller.connection(id,input));
+        assertTrue(controller.status(id).getData().remembered().get("mail").invalid());
+        assertThrows(BizException.class,()->controller.connection(id,input));
+        verify(mail,times(5)).connect("sample@qq.com","fixtureOnly12345");
+        extensions.window(id,new ExtensionController.Window(true));
+        store.enable(u,id,false);
+        assertTrue(windows().getData().isEmpty());
+        store.enable(u,id,true);
+        assertTrue(windows().getData().isEmpty());
+        store.uninstall(u,id);
+        assertEquals(0,db.queryForObject("select count(*) from mn_plugin_argument where user_id=?",Integer.class,u));
+    }
     @Test void installAndWrite() throws Exception {
         migrate("10_extensions","11_plugin_composition");
-        long author=user("root"),user=user("newuser");
+        long author=root(),user=user("newuser");
         UserContext.set(user);
         var request=new MockHttpServletRequest();
         request.addHeader("Authorization","Bearer test-only");

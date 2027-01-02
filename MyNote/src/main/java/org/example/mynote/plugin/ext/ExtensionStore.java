@@ -246,6 +246,7 @@ public class ExtensionStore {
         var key=pluginOf(user,id);
         if (db.update("UPDATE mn_ext_install SET revision=revision+1 WHERE user_id=? AND release_id=?",user,id)==0) throw missing();
         accounts.clear(user,PluginStore.extension(key.authorId,key.key));
+        if (!enabled) storage.remove(user,PluginStore.extension(key.authorId,key.key),PlatformStorage.WINDOW);
         db.update("INSERT INTO mn_plugin_binding(user_id,release_id,enabled) VALUES(?,?,?) ON DUPLICATE KEY UPDATE enabled=VALUES(enabled)",user,id,enabled);
         plugins.clear(user,PluginStore.extension(key.authorId,key.key));
     }

@@ -26,6 +26,7 @@ public class ServiceRegistry {
                   String keyEnv,String authorize,String clientId,String callback,String scope) {}
     public interface Adapter {
         String id();
+        default boolean canRemember() { return false; }
         UUID connect(String account,String secret);
         JsonNode call(UUID session,String tool,JsonNode args);
         void close(UUID session);

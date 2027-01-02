@@ -17,7 +17,7 @@ import static org.example.mynote.plugin.ext.V2Package.require;
 @RequiredArgsConstructor
 public class PluginAccounts {
     record Scope(long user,String plugin,String install,long revision,String login,String binding,String service) {}
-    record Account(UUID id,String label,long expires) {}
+    record Account(UUID id,String label,long expires,UUID savedId) {}
     private record Session(Account account,UUID handle,String source) {}
     record State(List<Account> accounts,UUID current) {}
     private record Redirect(Scope owner,String verifier,String address,long expires) {}
@@ -48,11 +48,14 @@ public class PluginAccounts {
     }
     String source(Scope scope,UUID id) {return session(scope,id).source;}
     void connect(Scope scope,String account,String secret) {
+        connect(scope,account,secret,null);
+    }
+    Account connect(Scope scope,String account,String secret,UUID savedId) {
         require("secretForm".equals(registry.config(scope.service).auth()) && account!=null && !account.isBlank() &&
                 account.length()<=254 && secret!=null && !secret.isBlank() && secret.length()<=4096,"请核对账号和授权信息");
-        establish(scope,account,json.createObjectNode().put("account",account).put("secret",secret));
+        return establish(scope,account,json.createObjectNode().put("account",account).put("secret",secret),savedId);
     }
-    private void establish(Scope scope,String account,JsonNode data) {
+    private Account establish(Scope scope,String account,JsonNode data,UUID savedId) {
         require(state(scope).accounts.size()<4 && sessions.size()<1024,"连接已满，请先断开其他账号");
         var adapter=registry.adapter(scope.service);
         UUID handle;
@@ -66,7 +69,7 @@ public class PluginAccounts {
         }
         String label=account.substring(0,1)+"•••"+(account.length()>5?account.substring(account.length()-3):"");
         var id=UUID.randomUUID();
-        var s=new Session(new Account(id,label+" · "+id.toString().substring(0,4),System.currentTimeMillis()+590000),
+        var s=new Session(new Account(id,label+" · "+id.toString().substring(0,4),System.currentTimeMillis()+590000,savedId),
                 handle,V2Package.digest(scope.install+scope.service+account));
         sessions.compute(scope,(k,group)->{
             if (group==null) group=new ConcurrentHashMap<>();
@@ -74,6 +77,7 @@ public class PluginAccounts {
             return group;
         });
         active.put(scope,id);
+        return s.account;
     }
     JsonNode call(Scope scope,UUID id,String tool,JsonNode args) {
         var session=session(scope,id);
@@ -102,6 +106,13 @@ public class PluginAccounts {
             else try { registry.dispatch(scope.service,"revoke",scope.install,old.handle.toString(),json.createObjectNode()); }
             catch (BizException ignored) { /* Local revocation is final even during outages. */ }
         }
+    }
+    void forget(Scope owner,UUID savedId) {
+        sessions.forEach((scope,items)->{
+            if (scope.user==owner.user && scope.install.equals(owner.install) && scope.plugin.equals(owner.plugin)
+                    && scope.binding.equals(owner.binding) && scope.service.equals(owner.service))
+                items.forEach((id,s)->{if(savedId.equals(s.account.savedId)) disconnect(scope,id);});
+        });
     }
     void clear(long user,String pid) {
         sessions.forEach((scope,items)->{
@@ -164,7 +175,7 @@ public class PluginAccounts {
         if (g.code==null) return false;
         require(grants.remove(id,g),"此授权已使用");
         establish(scope,null,json.createObjectNode().put("code",g.code).put("verifier",g.verifier)
-                .put("redirectUri",registry.config(scope.service).callback()));
+                .put("redirectUri",registry.config(scope.service).callback()),null);
         return true;
     }
     @Scheduled(fixedDelay=30000)

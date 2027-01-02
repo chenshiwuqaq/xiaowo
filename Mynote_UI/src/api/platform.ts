@@ -29,7 +29,9 @@ export interface Status {
   revision:string
   grantedAt:string
   documents:boolean
-  connections:Record<string,{current?:string;accounts:{id:string;label:string;expires:number}[]}>
+  connections:Record<string,{current?:string;accounts:{id:string;label:string;expires:number;savedId?:string}[]}>
+  remembered?:Record<string,{id?:string;label?:string;invalid:boolean}>
+  serverTime?:number
 }
 export interface Target {id:number; title:string; revision:string}
 export interface Draft {title:string; content:string; source:string}
@@ -61,7 +63,8 @@ export function disclosure(m:ExtensionManifest,prior?:Release) {
   for(const p of prior?.manifest.permissions??[]) if(!m.permissions.includes(p)) scopes.push('移除 · '+(labels[p]||p))
   for(const [key,s] of Object.entries(m.platform?.services??{})){
     const old=prior?.manifest.platform?.services[key]
-    scopes.push((prior&&old?.fingerprint!==s.fingerprint?'接收方变更 · ':'')+s.operator+' · '+s.destination+' · v'+s.version,s.retention)
+    const retention=s.id==='qq-mail-reader'?'临时连接约 10 分钟。选择记住账号后，网站加密保存邮箱地址和授权码，跨设备自动重连。不会自动保存邮件。':s.retention
+    scopes.push((prior&&old?.fingerprint!==s.fingerprint?'接收方变更 · ':'')+s.operator+' · '+s.destination+' · v'+s.version,retention)
   }
   return scopes.join('\n')
 }

@@ -15,6 +15,8 @@ public class ExtensionController {
     private final ExtensionStore store;
     private final Packages packages;
     private final ExtensionRuntime runtime;
+    private final PlatformStorage storage;
+    private final PlatformAccess access;
     public record Personal(String name,String endpoint) {}
     public record Binding(Long connectionId) {}
     public record Enabled(boolean enabled) {}
@@ -70,6 +72,30 @@ public class ExtensionController {
     @GetMapping
     public Result<List<ExtensionStore.Listing>> catalog() {
         return Result.ok(store.catalog(UserContext.require()));
+    }
+
+    @GetMapping("/windows")
+    public Result<List<ExtensionStore.Listing>> windows(jakarta.servlet.http.HttpServletResponse response) {
+        response.setHeader("Cache-Control","private, no-store");
+        long user=UserContext.require();
+        if(!store.pilot(user))return Result.ok(List.of());
+        var open=storage.windows(user);
+        if(open.isEmpty())return Result.ok(List.of());
+        return Result.ok(store.catalog(user).stream().filter(r->open.contains(r.pluginId()) && r.installed()
+                && r.enabled() && r.manifest().v2() && store.available(user,r.manifest())
+                && r.manifest().platform().entries().stream().anyMatch(e->"library".equals(e.surface()))).toList());
+    }
+
+    public record Window(boolean open) {}
+    @PutMapping("/{id}/window")
+    @org.springframework.transaction.annotation.Transactional
+    public Result<Void> window(@PathVariable long id,@RequestBody Window request) {
+        long user=UserContext.require();
+        var host=access.host(id,null,true);
+        V2Package.require(host.plan().entries().stream().anyMatch(e->"library".equals(e.surface())),"该插件没有独立页面");
+        if(request.open())storage.put(user,host.pid(),PlatformStorage.WINDOW,true);
+        else storage.remove(user,host.pid(),PlatformStorage.WINDOW);
+        return Result.ok();
     }
 
     @PostMapping("/inspect")

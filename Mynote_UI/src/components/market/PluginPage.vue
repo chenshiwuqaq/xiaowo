@@ -22,6 +22,10 @@ const state=ref<Status>()
 const accounts=computed(()=>binding.value?state.value?.connections[binding.value]:undefined)
 const active=computed(()=>accounts.value?.current)
 const current=computed(()=>accounts.value?.accounts.find(a=>a.id===active.value))
+const saved=computed(()=>binding.value?state.value?.remembered?.[binding.value]:undefined)
+const remember=ref(true)
+const resuming=ref(false)
+let retryDelay=30000
 const managing=ref(!!props.manage),login=ref(false),address=ref(''),secret=ref(''),issue=ref(''),busy=ref(false)
 const previews=ref<Draft[]>([]),from=ref(''),detail=ref<Draft>()
 type Row=Record<string,string|number|boolean>
@@ -59,7 +63,7 @@ async function checkMail(){
     else delayed.value=true
   }finally{if(polling===op)polling=undefined}
 }
-watch([active,inbox,pageId,()=>state.value?.revision],(_,__,cleanup)=>{
+watch([()=>current.value?.savedId||active.value,inbox,pageId,()=>state.value?.revision],(_,__,cleanup)=>{
   latest=undefined
   newIds.value.clear()
   delayed.value=false
@@ -73,6 +77,7 @@ function cancel(){
   polling?.abort()
   task?.abort()
   task=undefined
+  resuming.value=false
   busy.value=false
   secret.value=''
 }
@@ -84,13 +89,24 @@ function clear(){
   total.value=0
 }
 function expired(){
+  const savedId=current.value?.savedId
+  if(savedId&&savedId===saved.value?.id&&!saved.value.invalid&&!login.value&&!resuming.value){
+    renew(savedId)
+    return
+  }
+  showLogin('连接已失效，请重新连接后继续。')
+}
+function showLogin(message:string){
   emit('reconnect',true)
   clearTimeout(timer)
   cancel()
   clear()
   login.value=true
   if(accounts.value)accounts.value.current=undefined
-  issue.value='连接已失效，请重新连接后继续。'
+  issue.value=message
+}
+function renew(savedId:string){
+  void run(signal=>refresh(signal,savedId))
 }
 onBeforeUnmount(()=>{cancel();clear();clearTimeout(timer)})
 async function run(action:(signal:AbortSignal)=>Promise<void>){
@@ -101,7 +117,7 @@ async function run(action:(signal:AbortSignal)=>Promise<void>){
   try {await action(op.signal)}
   catch(e){
     if(op.signal.aborted)return
-    if(service.value&&getCode(e)===404)expired()
+    if(service.value&&getCode(e)===404&&!resuming.value)expired()
     else issue.value=(e as Error).message
   }finally{if(task===op)cancel()}
 }
@@ -119,25 +135,72 @@ async function list(signal:AbortSignal,n:number){
   filter.value=''
   detail.value=undefined
 }
-async function refresh(signal:AbortSignal){
-  const next=await platform.status(id)
+async function refresh(signal:AbortSignal,renewId?:string,allowResume=true){
+  let next:Status
+  try {
+    next=await platform.status(id)
+    signal.throwIfAborted()
+    const key=binding.value
+    const remembered=key?next.remembered?.[key]:undefined
+    const group=key?next.connections[key]:undefined
+    const connected=group?.current
+    if(renewId&&(!remembered||renewId!==remembered.id||remembered.invalid||
+      (connected&&group.accounts.find(a=>a.id===connected)?.savedId!==renewId))){
+      state.value=next
+      showLogin('已保存的账号已变化，请重新连接。')
+      return
+    }
+    if(key&&remembered?.id&&!remembered.invalid&&!connected&&allowResume&&(!managing.value||renewId)){
+      if(!state.value)state.value=next
+      renewId=remembered.id
+      resuming.value=true
+      await platform.run(id,'connection',{action:'resume',binding:key,revision:next.revision,id:renewId},signal)
+      signal.throwIfAborted()
+      next=await platform.status(id)
+      signal.throwIfAborted()
+      const connectedAccount=next.connections[key]
+      if(connectedAccount?.accounts.find(a=>a.id===connectedAccount.current)?.savedId!==renewId){
+        state.value=next
+        showLogin('连接已变化，请刷新后继续。')
+        return
+      }
+    }
+  } catch(e) {
+    if(signal.aborted)return
+    if(!renewId)throw e
+    const rejected=getCode(e)===1001
+    if(rejected&&saved.value)saved.value.invalid=true
+    showLogin(rejected?'邮箱拒绝了已保存的授权码，请检查 IMAP 服务并重新授权。':(e as Error).message)
+    if(!rejected&&getCode(e)!==404&&getCode(e)!==403){
+      const key=renewId
+      timer=window.setTimeout(()=>{if(!managing.value&&!address.value&&!secret.value&&!busy.value)renew(key)},retryDelay)
+      retryDelay=Math.min(120000,retryDelay*2)
+    }
+    return
+  } finally {if(!signal.aborted||task?.signal===signal)resuming.value=false}
   signal.throwIfAborted()
-  if(state.value&&(state.value.revision!==next.revision||binding.value&&active.value!==next.connections[binding.value]?.current)){
+  const continued=!!renewId&&renewId===current.value?.savedId&&state.value?.revision===next.revision
+  if(!continued&&state.value&&(state.value.revision!==next.revision||binding.value&&active.value!==next.connections[binding.value]?.current)){
     clear()
     number.value=1
   }
   state.value=next
   clearTimeout(timer)
-  if(current.value) timer=window.setTimeout(expired,Math.max(0,current.value.expires-Date.now()))
+  retryDelay=30000
+  if(current.value) timer=window.setTimeout(expired,Math.max(1000,current.value.expires-(next.serverTime??Date.now())+500))
   login.value=!!service.value&&!active.value
-  emit('reconnect',false)
-  if(!login.value&&!managing.value&&page.value.type==='list')await list(signal,number.value)
+  emit('reconnect',login.value&&!!saved.value?.invalid)
+  if(continued){
+    if(inbox.value)window.setTimeout(()=>{if(!signal.aborted)void checkMail()},0)
+  }else if(!login.value&&!managing.value&&page.value.type==='list')await list(signal,number.value)
 }
 function load(){return run(refresh)}
 onMounted(load)
 watch(()=>props.manage,value=>{managing.value=!!value;clear();void load()})
 watch(pageId,()=>{clear();number.value=1;managing.value=false;void load()})
 function connection(action:string,key?:string){
+  if(action==='forget'&&!confirm('从服务器删除已保存的账号和授权信息，并断开各设备通过此绑定建立的连接？'))return
+  const save=action==='connect'&&!!saved.value&&remember.value
   const account=qq.value&&/^\d+$/.test(address.value)?address.value+'@qq.com':address.value
   const code=qq.value?secret.value.trim():secret.value
   const popup=!launch&&['authorize','settings'].includes(action)?window.open('about:blank','_blank'):null
@@ -145,9 +208,10 @@ function connection(action:string,key?:string){
   void run(async signal=>{
     const send=(action:string,idValue?:string)=>platform.run<string|boolean>(id,'connection',{
       action,binding:binding.value,revision:state.value!.revision,id:idValue,
-      ...(action==='connect'?{account,secret:code}:{})
+      ...(action==='connect'?{account,secret:code}:{}),
+      ...(save?{remember:true,id:saved.value?.id}:{})
     },signal)
-    if(['switch','disconnect'].includes(action)){clear();number.value=1}
+    if(['switch','disconnect','forget'].includes(action)){clear();number.value=1}
     let value
     try{value=await send(action,key);signal.throwIfAborted()}
     catch(e){popup?.close();throw e}
@@ -165,8 +229,8 @@ function connection(action:string,key?:string){
     }
     signal.throwIfAborted()
     clear()
-    managing.value=action==='disconnect'
-    await refresh(signal)
+    managing.value=action==='disconnect'||action==='forget'
+    await refresh(signal,undefined,false)
   })
 }
 function open(row:Row){
@@ -223,7 +287,7 @@ async function insert(text:string){
       <label><input type="checkbox" v-model="autoExpand"> 新邮件自动展开</label>
       <button v-if="newIds.size" class="btn btn--sm" @click="newIds.clear()">清除新邮件标记</button>
     </div>
-    <p v-if="busy" role="status">正在处理… <button class="btn btn--sm" @click="cancel">取消等待</button></p>
+    <p v-if="busy" role="status">{{resuming?'正在自动连接…':'正在处理…'}} <button v-if="!resuming" class="btn btn--sm" @click="cancel">取消等待</button></p>
     <p v-if="issue" class="issue" role="alert">{{issue}} <button class="btn btn--sm" @click="load">重试</button></p>
     <template v-if="state">
       <section class="stack" v-if="managing">
@@ -233,9 +297,14 @@ async function insert(text:string){
         <div v-for="a in accounts?.accounts" class="row" :key="a.id">
           <strong>{{a.label}}</strong><small>{{a.id===active?'使用中':'已连接'}}</small>
           <button v-if="a.id!==active" class="btn btn--sm" :disabled="busy" @click="connection('switch',a.id)">切换账号</button>
-          <button class="btn btn--sm" :disabled="busy" @click="connection('disconnect',a.id)">断开连接</button>
+          <button v-if="!a.savedId" class="btn btn--sm" :disabled="busy" @click="connection('disconnect',a.id)">断开连接</button>
         </div>
-        <button v-if="service&&!login" class="btn" @click="login=true">连接其他账号</button>
+        <button v-if="service&&!login" class="btn" @click="remember=!saved?.id;login=true">连接其他账号</button>
+      </section>
+      <section v-if="saved?.id&&(managing||login)" class="row guide">
+        <span class="grow">{{saved.label}} · {{saved.invalid?'需重新授权':'已记住'}}</span>
+        <button v-if="!active&&!saved.invalid" class="btn btn--sm" :disabled="busy" @click="managing=false;load()">使用已保存账号</button>
+        <button class="btn btn--sm" :disabled="busy" @click="connection('forget',saved.id)">断开并忘记账号</button>
       </section>
       <form v-if="login&&service" class="stack connect" autocomplete="off" @submit.prevent="connection(service.auth==='oauth'?'authorize':'connect')">
         <h3>{{qq?'连接 QQ 邮箱':'连接账号'}}</h3>
@@ -247,7 +316,7 @@ async function insert(text:string){
           </div>
           <label>QQ 号或 QQ 邮箱地址<input v-model.trim="address" class="field" required maxlength="71" placeholder="QQ 号或 xxx@qq.com" autocomplete="off"></label>
           <label>邮箱授权码<input v-model.trim="secret" class="field" required pattern="[A-Za-z0-9]{16}" title="请输入 16 位邮箱授权码" type="password" placeholder="16 位授权码，请勿填写 QQ 密码" autocomplete="new-password"></label>
-          <small>{{service.operator}} · {{service.destination}}<br>{{service.retention}}。授权码不会交给插件作者或 AI。</small>
+          <small>{{service.operator}} · {{service.destination}}<br>授权码不会交给插件作者或 AI，不会自动保存邮件。</small>
           <details><summary>查看插件权限</summary><p class="plain">{{disclosure(m)}}</p></details>
         </template>
         <template v-else>
@@ -260,6 +329,11 @@ async function insert(text:string){
           <label>授权码或 API 密钥<input v-model="secret" class="field" required maxlength="4096" type="password" autocomplete="new-password"></label>
           <small>仅交给以上服务验证，不交给插件脚本或模型。</small>
         </template>
+        <div v-if="saved" class="remember">
+          <label><input type="checkbox" v-model="remember">记住账号，跨设备自动连接</label>
+          <small v-if="remember">验证成功后，网站会加密保存账号和授权信息。{{saved.id?'新绑定将替换已保存的账号。':''}}可在「账号与权限」中删除。</small>
+          <small v-else>仅连接约 10 分钟，不保存本次输入的授权信息。</small>
+        </div>
         <div class="row">
           <button type="submit" class="btn btn--primary" :disabled="busy">{{service.auth==='oauth'?'登录并授权':'验证并连接'}}</button>
           <button v-if="!qq&&service.settings" type="button" class="btn" :disabled="busy" @click="connection('settings')">前往{{m.name}}设置 ↗</button>
@@ -313,6 +387,8 @@ async function insert(text:string){
 .guide,.mail-status{padding:12px;background:var(--brand-soft);border-radius:var(--r-md);color:var(--brand-text)}
 .fresh{display:inline-block;padding:1px 6px;border-radius:var(--r-sm);background:var(--brand-deep);color:white;font-size:12px;margin-right:6px}
 .connect summary{cursor:pointer;color:var(--brand-text)}
+.connect .remember label{display:flex;align-items:center;gap:8px}
+.remember small{color:var(--ink-2)}
 .floating .body{max-height:none}
 .floating .connect{margin:0 auto}
 .floating .record{font-size:14px;overflow-wrap:anywhere}

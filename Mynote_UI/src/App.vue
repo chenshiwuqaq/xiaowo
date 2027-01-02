@@ -22,9 +22,9 @@ const theme = useThemeStore()
 const user = useUserStore()
 const windows = providePluginWindows()
 const PluginWindow = defineAsyncComponent(() => import('@/components/market/PluginWindow.vue'))
-watch([() => user.token, () => user.profile?.id, () => route.meta.public], () => {
-  windows.items.value = []
-}, { flush: 'sync' })
+watch([() => user.token, () => user.profile?.id, () => !!route.meta.public], () => {
+  void windows.restore(!!user.token && !!user.profile && !route.meta.public)
+}, { immediate: true, flush: 'sync' })
 
 const drawerOpen = ref(false)
 

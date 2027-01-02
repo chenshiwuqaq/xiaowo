@@ -82,7 +82,7 @@ async function change(t:AiToolDetail|Release,remove=false){
   await act(async()=>{
     if('manifest' in t){
       await (remove?extensionApi.uninstall(t.id):extensionApi.enable(t.id,!t.enabled))
-      if(remove||t.enabled)windows?.close(t.id)
+      if(remove||t.enabled)windows?.close(t.id,false)
       return
     }
     return remove?aiToolApi.remove(t.id!):aiToolApi.toggle(t.id!)

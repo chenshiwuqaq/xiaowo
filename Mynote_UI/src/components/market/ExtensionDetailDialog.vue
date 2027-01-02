@@ -39,7 +39,7 @@ async function install(r:Release){
     await extensionApi.install(r.id,r.manifest.permissions,r.manifest.platform?.digest)
     ElMessage.success(r.manifest.runtime==='mcp'?'已安装，请绑定个人连接':'已安装')
     emit('changed');emit('close')
-    if(prior)windows?.close(prior.id)
+    if(prior)windows?.close(prior.id,false)
     if(r.manifest.platform?.entries.some(e=>e.surface==='library')){
       if(windows)windows.open({...r,installed:true,enabled:true})
       else void router.push(pluginLink(r.id))

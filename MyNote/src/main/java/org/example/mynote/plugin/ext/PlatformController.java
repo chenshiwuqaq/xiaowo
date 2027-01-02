@@ -21,6 +21,7 @@ public class PlatformController {
     private final ExtensionStore store;
     private final PluginStore plugins;
     private final PluginAccounts accounts;
+    private final PluginMemory memory;
     private final NoteService notes;
     private final PlatformStorage storage;
     private final ServiceRegistry registry;
@@ -29,10 +30,12 @@ public class PlatformController {
     private final PlatformAccess access;
     private final Semaphore capacity=new Semaphore(16);
     private final Map<Long,Integer> calls=new ConcurrentHashMap<>();
-    record Status(String revision,String grantedAt,boolean documents,Map<String,PluginAccounts.State> connections) {}
+    record Status(String revision,String grantedAt,boolean documents,Map<String,PluginAccounts.State> connections,
+                  Map<String,PluginMemory.View> remembered,long serverTime) {}
     public static class Connection {
         public String revision,binding,action,account,secret;
         public UUID id;
+        public boolean remember;
     }
     record Call(String revision,String tool,UUID account,JsonNode args,boolean confirmed) {}
     record Document(String revision,String page,String format,byte[] bytes,boolean confirmed) {}
@@ -53,8 +56,14 @@ public class PlatformController {
     public Result<Status> status(@PathVariable long id) {
         var host=access.host(id,null,false);
         var result=new HashMap<String,PluginAccounts.State>();
-        host.plan().services().keySet().forEach(key->result.put(key,accounts.state(host.scope(key))));
-        return Result.ok(new Status(host.revision(),host.grantedAt(),registry.documents(),result));
+        var remembered=new HashMap<String,PluginMemory.View>();
+        host.plan().services().keySet().forEach(key->{
+            var scope=host.scope(key);
+            result.put(key,accounts.state(scope));
+            var view=memory.view(scope);
+            if(view!=null)remembered.put(key,view);
+        });
+        return Result.ok(new Status(host.revision(),host.grantedAt(),registry.documents(),result,remembered,System.currentTimeMillis()));
     }
     private <T> T limit(long id,String op,java.util.function.Supplier<T> work) {
         long user=UserContext.require();
@@ -83,10 +92,15 @@ public class PlatformController {
             if (ready) checkConnected(id,data.revision,scope);
             return Result.ok(ready);
         }
-        require(Set.of("connect","switch","disconnect","authorize","settings").contains(data.action),"不支持此操作");
+        require(Set.of("connect","resume","forget","switch","disconnect","authorize","settings").contains(data.action),"不支持此操作");
         return limit(id,data.action,()->{
             switch (data.action) {
-                case "connect" -> accounts.connect(scope,data.account,data.secret);
+                case "connect" -> {
+                    if(data.remember)memory.connect(id,scope,data.id,data.account,data.secret,false);
+                    else accounts.connect(scope,data.account,data.secret);
+                }
+                case "resume" -> memory.connect(id,scope,data.id,null,null,true);
+                case "forget" -> memory.forget(id,scope,data.id);
                 case "switch" -> accounts.select(scope,data.id);
                 case "disconnect" -> accounts.disconnect(scope,data.id);
                 default -> {return Result.ok(accounts.begin(scope,data.action.equals("settings")));}
